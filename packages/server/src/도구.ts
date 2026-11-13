@@ -37,6 +37,8 @@ import {
 import { 인자검사, 탈말, 절대경로검사 } from './인자검사.js';
 import { 잘됨, 못함, type 도구결과 } from './결과내기.js';
 import { 문서방, 최대열린수 } from './문서방.js';
+import { HWP바꿔열기, type 바꿔연것 } from './hwp열기.js';
+import { 겉봉보기 } from '@hwpx/container';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
 function 파일표(p: string): string {
@@ -146,8 +148,14 @@ function 문서꺼내기(방: 문서방, id: string) {
 const 만들기스키마 = 묶음('빈 문서를 만든다', {});
 
 const 열기스키마 = 묶음('파일을 연다', {
-  path: 절대경로('열 HWPX 파일'),
+  path: 절대경로('열 HWPX 파일. **.hwp(한글 옛 형식)도 받는다** — HWPX 로 바꿔서 연다'),
   read_only: 참거짓('읽기만 할 건가. 기본 false'),
+  convert: 고름(
+    '.hwp 를 무엇으로 바꾸나. auto(기본): 한글이 깔린 PC 면 한글로, 아니면 한글 없이. '
+    + 'hangul: 한글로만 — 그림·도형·글꼴까지 그대로 (몇 초 걸린다). '
+    + 'builtin: 한글 없이 — 글·표·글자 크기·굵게만 (빠르다). .hwpx 를 열 때는 안 쓴다',
+    ['auto', 'hangul', 'builtin'],
+  ),
 }, ['path']);
 
 const 저장스키마 = 묶음('문서를 저장한다', {
@@ -490,7 +498,9 @@ export const 도구들: 도구[] = [
     description:
       '있는 HWPX 파일을 열고 손잡이(doc_id)를 준다. '
       + '**남의 문서를 고칠 때 여기서 시작한다.** 손대지 않은 부분은 바이트 그대로 보존되므로 '
-      + '한 글자만 고쳐도 나머지가 안 바뀐다. 연 다음 get_outline 으로 무엇이 있는지 본다.',
+      + '한 글자만 고쳐도 나머지가 안 바뀐다. 연 다음 get_outline 으로 무엇이 있는지 본다. '
+      + '**.hwp 도 연다** — HWPX 로 바꿔서 연다 (원본 .hwp 는 그대로). 저장은 .hwpx 로만 하고, '
+      + 'path 없이 저장하면 원본 옆의 같은 이름 .hwpx 로 간다. .hwp 를 .hwpx 로 바꾸기만 하려면 열고 바로 save_document 하면 된다.',
     inputSchema: 열기스키마,
     outputSchema: 묶음('연 문서', {
       ok: 참거짓('됐나'),
@@ -499,9 +509,12 @@ export const 도구들: 도구[] = [
       paragraphs: 정수('문단 수'),
       tables: 정수('표 수'),
       also_open_as: 목록('같은 파일이 이미 열려 있는 손잡이들 — 있으면 하나만 써라', 글자('손잡이')),
+      converted_by: 고름('.hwp 를 무엇으로 바꿨나. hangul 은 한글로(충실), builtin 은 한글 없이(글·표만)', ['hangul', 'builtin']),
+      save_path: 글자('path 없이 save_document 하면 저장될 곳 (.hwp 를 바꿔 연 때)'),
+      notes: 목록('바꾸며 빠뜨린 것·알릴 것', 글자('알림')),
     }, ['ok', 'doc_id']),
     annotations: { title: '문서 열기', readOnlyHint: true },
-    처리: 검사하고<{ path: string; read_only?: boolean }>(열기스키마, (인자, 방) => {
+    처리: 검사하고<{ path: string; read_only?: boolean; convert?: 'auto' | 'hangul' | 'builtin' }>(열기스키마, async (인자, 방) => {
       const 절대 = 절대경로검사(인자.path);
       if (!절대.ok) return 못함(절대.이유, 절대.어떻게);
       const 이름탈 = 파일이름검사(인자.path);
@@ -515,13 +528,13 @@ export const 도구들: 도구[] = [
       if (!fs.existsSync(인자.path)) {
         const 폴더 = path.dirname(인자.path);
         const 있는것 = fs.existsSync(폴더)
-          ? fs.readdirSync(폴더).filter((f) => f.toLowerCase().endsWith('.hwpx')).slice(0, 8)
+          ? fs.readdirSync(폴더).filter((f) => /\.hwpx?$/i.test(f)).slice(0, 8)
           : [];
         return 못함(
           `${인자.path} 파일이 없다`,
           있는것.length
-            ? `그 폴더에 있는 HWPX: ${있는것.join(', ')}`
-            : `${폴더} 폴더에 HWPX 가 없다. 경로를 다시 보라.`,
+            ? `그 폴더에 있는 한글 문서: ${있는것.join(', ')}`
+            : `${폴더} 폴더에 HWPX·HWP 가 없다. 경로를 다시 보라.`,
         );
       }
 
@@ -538,24 +551,48 @@ export const 도구들: 도구[] = [
         return 못함(말.이유, 말.어떻게);
       }
       let d: 문서;
-      try {
-        d = 문서.열기(바이트);
-      } catch (e) {
-        return 못함(
-          `열 수 없다: ${(e as Error).message.split('\n')[0]}`,
-          'HWPX 가 맞는지, .hwp(옛 형식)를 .hwpx 로 잘못 부른 건 아닌지 보라.',
-        );
+      // **HWPX 가 아니면 바꿔서 연다.** 이름이 아니라 겉봉(앞 바이트)으로 가른다 — 이름이 .hwp 인데
+      // 속은 HWPX 인 것도, 그 거꾸로도 있다.
+      const 종류 = 겉봉보기(바이트);
+      let 바꿈: 바꿔연것['바꿈'] | undefined;
+      if (종류 !== 'hwpx') {
+        const r = await HWP바꿔열기(인자.path, 바이트, 종류, 인자.convert ?? 'auto');
+        if (!r.ok) return 못함(r.이유, r.어떻게);
+        d = r.d;
+        바꿈 = r.바꿈;
+      } else {
+        try {
+          d = 문서.열기(바이트);
+        } catch (e) {
+          return 못함(
+            `열 수 없다: ${(e as Error).message.split('\n')[0]}`,
+            'HWPX(zip)는 맞는데 속이 깨졌다. 한글로 열어 다시 저장해 보라.',
+          );
+        }
       }
       // 경로로 소금을 친다 — 같은 파일을 다시 열면 같은 ID, 딴 파일이면 딴 ID
-      d.ID매기기(인자.path.replace(/\//g, '\\').toLowerCase());
-      const 이미 = 방.같은파일(인자.path);
-      const id = 방.들이기(d, { 경로: 인자.path, 읽기만: 인자.read_only ?? false });
+      const 자리 = 바꿈?.저장곳 ?? 인자.path;
+      d.ID매기기(자리.replace(/\//g, '\\').toLowerCase());
+      const 이미 = 방.같은파일(자리);
+      const id = 방.들이기(d, { 경로: 자리, 읽기만: 인자.read_only ?? false });
       const 열린것 = 방.꺼내기(id)!;
-      열린것.파일표 = 파일표(인자.path);
+      // 바꿔 연 것은 저장곳에 아직 파일이 없는 것이 보통이다. 이미 있으면 그 상태를 적어 둔다
+      // (overwrite 없이는 어차피 안 덮는다)
+      if (!바꿈) 열린것.파일표 = 파일표(인자.path);
+      else if (fs.existsSync(자리)) 열린것.파일표 = 파일표(자리);
       const 문단수 = d.구역들.reduce((n, s) => n + s.모든문단들.length, 0);
       const 표수 = d.구역들.reduce((n, s) => n + s.표들.length, 0);
+      const 바꾼말 = 바꿈
+        ? `\n\n**${바꿈.방법 === 'hangul'
+          ? `한글로 HWPX 로 바꿔 열었다 (${바꿈.초.toFixed(1)}초)`
+          : '한글 없이 HWP 를 읽어 HWPX 로 옮겼다 — 글·표 짜임만 옮겼다'}.** `
+          + `원본 .hwp 는 그대로다. path 없이 저장하면 ${path.basename(바꿈.저장곳)} 로 간다`
+          + `${fs.existsSync(바꿈.저장곳) ? ' (이미 있는 파일이라 overwrite: true 가 있어야 덮는다)' : ''}.`
+          + (바꿈.알림.length ? `\n- ${바꿈.알림.join('\n- ')}` : '')
+        : '';
       return 잘됨(
         `${path.basename(인자.path)} 를 열었다 — 구역 ${d.구역들.length}개 · 문단 ${문단수}개 · 표 ${표수}개 (${id})`
+        + 바꾼말
         + (이미.length
           ? `\n\n**같은 파일이 이미 ${이미.join(', ')} 로 열려 있다.** 둘 다 고쳐 저장하면 나중 것이 앞 것을 `
             + '지운다 — 하나만 쓰고 나머지는 close_document 로 닫아라 (나중에 저장하는 쪽은 「밖에서 바뀌었다」로 막힌다).'
@@ -563,6 +600,7 @@ export const 도구들: 도구[] = [
         {
           ok: true, doc_id: id, sections: d.구역들.length, paragraphs: 문단수, tables: 표수,
           ...(이미.length ? { also_open_as: 이미 } : {}),
+          ...(바꿈 ? { converted_by: 바꿈.방법, save_path: 바꿈.저장곳, notes: 바꿈.알림 } : {}),
         },
       );
     }),

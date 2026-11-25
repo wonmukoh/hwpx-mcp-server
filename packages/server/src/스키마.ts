@@ -159,13 +159,15 @@ export function 묶음(설명: string, 속성: Record<string, 스키마>, 필수
   return { type: 'object', description: 설명, properties: 속성, required: 필수 };
 }
 
-/** 도구마다 되풀이되는 것 */
-export const doc_id = 글자(
-  '문서 손잡이. open_document 나 create_document 가 준 값을 그대로 넣는다. '
-  + '한 시간 안 쓰면 닫힌다 — 그때는 다시 열어야 한다.',
-);
+/**
+ * 도구마다 되풀이되는 것.
+ *
+ * **짧게 둔다 — 도구 9개에 똑같이 실린다.** 전에는 「한 시간 안 쓰면 닫힌다 — 그때는 다시
+ * 열어야 한다」 까지 넣어 86자 × 9 였다(0.10.0 에서 줄임). 닫힌 손잡이를 쓰면 오류가
+ * 「open_document 로 다시 열어라」 와 한 시간 규칙을 말하고, list_documents·close_document
+ * 설명에도 있다.
+ */
+export const doc_id = 글자('문서 손잡이 (open_document·create_document 가 준 값)');
 
-export const 절대경로 = (무엇: string) => 글자(
-  `${무엇}. **절대 경로**여야 한다 (예: C:\\Users\\…\\문서.hwpx). `
-  + '상대 경로는 어디를 가리키는지 알 수 없어 거절한다.',
-);
+/** 상대 경로는 어디를 가리키는지 알 수 없어 거절한다 — 그 까닭은 오류가 말한다 */
+export const 절대경로 = (무엇: string) => 글자(`${무엇}. **절대 경로**여야 한다 (상대 경로는 거절한다)`);

@@ -98,6 +98,17 @@ export const 서버판: string = 판읽기(놓인자리());
 /** 도구 목록을 얼마나 캐시해도 되나 */
 export const 목록캐시밀리초 = 60 * 60 * 1000;
 
+/**
+ * 입력 스키마 맨 위의 설명은 **내보내지 않는다.** 도구 설명(`description`)과 같은 말이라
+ * 모델이 같은 것을 두 번 읽는다(「파일을 연다」 · 「문서 뼈대를 본다」 따위, 도구 12개).
+ * 소스에는 남긴다 — 인자 검사와 린터는 그대로 이것을 본다.
+ */
+function 맨위설명빼기(s: 도구['inputSchema']): 도구['inputSchema'] {
+  if (s.description === undefined) return s;
+  const { description: _뺌, ...나머지 } = s;
+  return 나머지;
+}
+
 /** 도구를 **늘 같은 순서로.** 순서가 흔들리면 클라이언트 캐시가 계속 깨진다 */
 export function 차림표(목록: 도구[] = 도구들) {
   return [...목록]
@@ -105,7 +116,7 @@ export function 차림표(목록: 도구[] = 도구들) {
     .map((t) => ({
       name: t.name,
       description: t.description,
-      inputSchema: t.inputSchema,
+      inputSchema: 맨위설명빼기(t.inputSchema),
       ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
       ...(t.annotations ? { annotations: t.annotations } : {}),
     }));

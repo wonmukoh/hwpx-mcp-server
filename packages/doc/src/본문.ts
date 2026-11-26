@@ -516,6 +516,30 @@ export class 문단 {
     if (찾을글.length === 0) return 안됨('빈 글은 찾을 수 없다', '링크를 걸 어구를 적어라.');
     if (주소.trim().length === 0) return 안됨('주소가 비었다', '링크가 갈 곳을 적어라.');
 
+    // **"none" 은 푼다** — border·background 의 "none" 과 같은 약속이다 (0.10.1).
+    // 전에는 「none」 으로 가는 링크를 하나 더 걸었다 (2026-11-25, 가정통신문 양식).
+    if (주소.trim().toLowerCase() === 'none') return this.링크풀기(찾을글);
+
+    // **이미 링크 안이면 겹쳐 걸지 않는다** (2026-11-25). 전에는 글 런만 보고 그 런이 링크의
+    // 시작·끝 표시 사이인지 안 봐서, 다시 걸면 시작 표시가 안쪽으로 겹겹이 쌓였다.
+    // 그 링크가 바로 이 어구만 덮으면 주소만 바꾸고, 더 넓으면 까닭을 말하고 거절한다.
+    // **먼저 다 본다** — 어구가 두 번 나와 하나만 걸리는 일 없이, 막을 것이 있으면 아무것도 안 건드린다.
+    const 자리 = this.링크자리();
+    const 걸릴곳 = this.런들.filter((런) => {
+      const 글들 = childrenNamed(런, 'hp:t');
+      return 글들.length === 1 && 런.children.filter((c) => c.kind === 'element').length === 1
+        && 글자칸읽기(글들[0]!).includes(찾을글);
+    });
+    for (const 런 of 걸릴곳) {
+      const 링크 = 자리.get(런);
+      if (링크 && 링크.글 !== 찾을글) {
+        return 안됨(
+          `'${찾을글}' 은 이미 링크(${링크.주소}) 안에 있다 — 그 링크는 «${링크.글.slice(0, 40)}» 을 덮는다`,
+          '그 링크의 주소를 바꾸려면 find 에 그 글 전체를 줘라. 링크를 새로 잡으려면 url: "none" 으로 먼저 풀어라.',
+        );
+      }
+    }
+
     let 바뀐수 = 0;
     for (const 런 of [...this.런들]) {
       const 글들 = childrenNamed(런, 'hp:t');
@@ -525,6 +549,13 @@ export class 문단 {
       const 글 = 글자칸읽기(글들[0]!);
       const i = 글.indexOf(찾을글);
       if (i === -1) continue;
+      const 이미 = 자리.get(런);
+      if (이미) {
+        // 같은 어구를 덮는 링크 — 주소만 바꾼다 (위에서 넓은 것은 이미 막았다)
+        주소바꾸기(이미.밭, 주소);
+        바뀐수++;
+        continue;
+      }
 
       const 앞 = 글.slice(0, i);
       const 뒤 = 글.slice(i + 찾을글.length);
@@ -633,6 +664,69 @@ export class 문단 {
     return findAll(this.el, 'hp:bookmark')
       .map((e) => getAttr(e, 'name'))
       .filter((v): v is string => v !== undefined);
+  }
+
+  /**
+   * 링크 안에 든 런마다 **그 링크** — 시작 표시(fieldBegin)·끝 표시가 든 런, 덮는 글, 주소.
+   *
+   * 런을 차례로 걸으며 HYPERLINK 시작을 만나면 열고, 짝 맞는 끝(`beginIDRef` 나 `fieldid`)을
+   * 만나면 닫는다. 그 사이의 런이 그 링크 안이다. 겹쳐 있으면 가장 안쪽 것을 준다.
+   */
+  private 링크자리(): Map<ElementNode, 걸린링크> {
+    const 자리 = new Map<ElementNode, 걸린링크>();
+    const 열린: 걸린링크[] = [];
+    for (const 런 of this.런들) {
+      const 조종 = childrenNamed(런, 'hp:ctrl').flatMap((c) => c.children)
+        .filter((x): x is ElementNode => x.kind === 'element');
+      const 시작 = 조종.find((x) => x.name === 'hp:fieldBegin' && getAttr(x, 'type') === 'HYPERLINK');
+      const 끝 = 조종.find((x) => x.name === 'hp:fieldEnd');
+      if (끝 && 열린.length) {
+        let 짝 = -1;
+        for (let k = 열린.length - 1; k >= 0 && 짝 === -1; k--) {
+          const l = 열린[k]!;
+          if (getAttr(끝, 'beginIDRef') === getAttr(l.밭, 'id')
+            || (getAttr(끝, 'fieldid') !== undefined && getAttr(끝, 'fieldid') === getAttr(l.밭, 'fieldid'))) 짝 = k;
+        }
+        if (짝 !== -1) { 열린[짝]!.끝런 = 런; 열린.splice(짝, 1); }
+      }
+      const 안쪽 = 열린[열린.length - 1];
+      if (안쪽) {
+        안쪽.글 += childrenNamed(런, 'hp:t').map((t) => 글자칸읽기(t)).join('');
+        자리.set(런, 안쪽);
+      }
+      if (시작) {
+        const 값들 = firstChildNamed(시작, 'hp:parameters');
+        const c = 값들 && childrenNamed(값들, 'hp:stringParam').find((x) => getAttr(x, 'name') === 'Command');
+        열린.push({ 밭: 시작, 시작런: 런, 끝런: undefined, 글: '', 주소: c ? textOf(c) : '' });
+      }
+    }
+    return 자리;
+  }
+
+  /**
+   * **어구에 걸린 링크를 푼다** — 시작·끝 표시만 빼고 글은 그대로 둔다 (`set_link` 의 `url: "none"`).
+   * 링크는 한 덩이라, 어구가 더 넓은 링크의 일부면 그 링크를 통째로 푼다.
+   */
+  private 링크풀기(찾을글: string): 결과<{ 바뀐수: number }> {
+    const 자리 = this.링크자리();
+    const 풀것 = new Set<걸린링크>();
+    for (const 링크 of new Set(자리.values())) if (링크.글.includes(찾을글)) 풀것.add(링크);
+    if (풀것.size === 0) {
+      const 있는것 = [...new Set(자리.values())].map((l) => `«${l.글.slice(0, 20)}» → ${l.주소}`);
+      return 안됨(
+        `'${찾을글}' 에 걸린 링크가 없다`,
+        있는것.length ? `이 문단의 링크: ${있는것.join(' · ')}` : '이 문단에는 링크가 하나도 없다.',
+      );
+    }
+    for (const 링크 of 풀것) {
+      표시빼기(링크.시작런, 링크.밭);
+      if (링크.끝런) {
+        const 끝 = childrenNamed(링크.끝런, 'hp:ctrl').flatMap((c) => childrenNamed(c, 'hp:fieldEnd'))
+          .find((e) => getAttr(e, 'beginIDRef') === getAttr(링크.밭, 'id') || getAttr(e, 'fieldid') === getAttr(링크.밭, 'fieldid'));
+        if (끝) 표시빼기(링크.끝런, 끝);
+      }
+    }
+    return 됨({ 바뀐수: 풀것.size });
   }
 
   /** 이 문단에 걸린 하이퍼링크 주소들 */
@@ -1575,4 +1669,36 @@ export function 곁글인가(p: ElementNode): boolean {
     if (위.name === 'hp:fieldBegin' && getAttr(위, 'type') === 'MEMO') return true;
   }
   return false;
+}
+
+/** 문단 안 링크 하나 — `링크자리` 가 낸다 */
+interface 걸린링크 {
+  밭: ElementNode;
+  시작런: ElementNode;
+  끝런: ElementNode | undefined;
+  글: string;
+  주소: string;
+}
+
+/** 링크 시작 표시의 주소를 바꾼다 — 한글은 Command·Path 둘을 다 읽는다 (Path 를 안 바꾸면 주소를 잃는다) */
+function 주소바꾸기(밭: ElementNode, 주소: string): void {
+  const 값들 = firstChildNamed(밭, 'hp:parameters');
+  if (!값들) return;
+  for (const p of childrenNamed(값들, 'hp:stringParam')) {
+    const 이름 = getAttr(p, 'name');
+    if (이름 === 'Command' || 이름 === 'Path') setText(p, 주소);
+  }
+}
+
+/**
+ * 링크의 시작·끝 표시를 뺀다. 표시만 든 런이면(빈 글 칸은 있어도 된다) 런째 빼고,
+ * 글이 같이 든 런이면 그 조종만 뺀다 — 글은 남는다.
+ */
+function 표시빼기(런: ElementNode, 표시: ElementNode): void {
+  const 틀 = 표시.parent as ElementNode | undefined;
+  const 딴것 = 런.children.filter((c): c is ElementNode => c.kind === 'element' && c !== 틀
+    && !(c.name === 'hp:t' && 글자칸읽기(c) === ''));
+  if (딴것.length === 0) { removeNode(런); return; }
+  if (틀 && 틀.children.filter((c) => c.kind === 'element').length === 1) removeNode(틀);
+  else removeNode(표시);
 }

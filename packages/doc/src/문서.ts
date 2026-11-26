@@ -800,14 +800,15 @@ export class 문서 {
    *
    *   - **구역의 마지막 문단은 못 지운다.** 문단 없는 구역은 한글이 안 연다.
    *   - **칸 안의 마지막 문단도 못 지운다.** 빈 칸도 문단 하나는 있어야 한다.
-   *   - **표·그림·도형(글상자)이 든 문단은 못 지운다.** 문단만 지우는 줄 알고
+   *   - **표·도형(글상자)·수식·조종이 든 문단은 못 지운다.** 문단만 지우는 줄 알고
    *     불렀다가 표가 통째로 날아가면 되돌릴 길이 없다. 표를 먼저 지우게 한다.
    *     글상자를 붙든 문단은 뼈대에서 **그냥 빈 줄**로 보여 특히 잘 걸린다.
+   *   - **그림은 `비어야만: false`(force) 일 때만 같이 지운다** (0.10.1). 안 쓰게 된 그림 파일도 치운다.
    *
    * 글이 든 문단은 기본으로 막는다. 정말 지우려면 `비어야만: false` 로 부른다 —
    * `줄지우기` 와 같은 규칙이다.
    */
-  문단지우기(id: string, 비어야만 = true): 결과<{ 지운글자: number }> {
+  문단지우기(id: string, 비어야만 = true): 결과<{ 지운글자: number; 지운그림: number; 치운그림: number }> {
     const 것 = this.찾기(id);
     if (!것.ok) return this.남기기('문단지우기', id, 것);
     if (것.value.갈래 !== '문단') {
@@ -861,12 +862,23 @@ export class 문서 {
           || (x.name === 'hp:fieldBegin' && getAttr(x, 'type') === 'HYPERLINK')))
         .map((x) => x.name),
     ];
-    if (안것.length > 0) {
-      const 셈 = [...new Set(안것)].map((n) => `${n} ${안것.filter((x) => x === n).length}개`);
+    // **그림만은 force 로 지운다** (2026-11-25, 가정통신문 양식의 교표 문단). 그림만 지울 다른 길이 없어
+    // 그림을 아예 못 없앴다. 그림은 그것 하나로 끝난다 — 표·글상자처럼 안에 글이 든 것이 아니다.
+    // 표·도형·수식·조종(머리말·쪽 설정 따위)은 지금처럼 force 로도 막는다.
+    const 그림들 = 안것.filter((n) => n === 'hp:pic');
+    const 나머지 = 안것.filter((n) => n !== 'hp:pic');
+    if (나머지.length > 0) {
+      const 셈 = [...new Set(나머지)].map((n) => `${n} ${나머지.filter((x) => x === n).length}개`);
       return this.남기기('문단지우기', id, 안됨(
         `${id} 안에 ${셈.join(' · ')} 가 들어 있다`,
         '문단만 지우려다 그것들이 같이 날아간다. force 로도 안 지운다. '
-        + '표라면 delete_table 로 먼저 지워라. 글상자·도형·그림을 붙든 문단은 비어 보여도 남겨 둬라.',
+        + '표라면 delete_table 로 먼저 지워라. 글상자·도형을 붙든 문단은 비어 보여도 남겨 둬라.',
+      ));
+    }
+    if (그림들.length > 0 && 비어야만) {
+      return this.남기기('문단지우기', id, 안됨(
+        `${id} 에 그림 ${그림들.length}개가 들어 있다`,
+        '정말 지우려면 force 를 켜라 — 그림도 같이 지워지고 못 되돌린다.',
       ));
     }
 
@@ -891,9 +903,45 @@ export class 문서 {
       ));
     }
 
+    const 그림항목들 = findAll(p.el, 'hc:img')
+      .map((e) => getAttr(e, 'binaryItemIDRef'))
+      .filter((v): v is string => v !== undefined);
     removeNode(p.el);
     this.이름표.버리기(id);
-    return this.남기기('문단지우기', id, 됨({ 지운글자: 글.length }));
+    const 치운그림 = this.안쓰는그림치우기(그림항목들);
+    return this.남기기('문단지우기', id, 됨({ 지운글자: 글.length, 지운그림: 그림들.length, 치운그림 }));
+  }
+
+  /**
+   * **이제 아무도 안 가리키는 그림 파일을 치운다** — BinData 의 파일과 manifest 항목을 같이.
+   *
+   * 그림 문단을 지우고 그림 파일을 남기면 파일만 커지고, 남의 눈에는 안 보이는 그림이 문서에 든다.
+   * 같은 그림을 다른 데서 쓰면(같은 바이트는 한 항목을 같이 쓴다 — `그림들이기`) 남긴다.
+   * 가리키는 곳은 넓게 본다: 읽어 둔 구역, 머리글(채우기 그림), 그 밖의 XML 부품(바탕쪽 따위).
+   */
+  private 안쓰는그림치우기(항목들: string[]): number {
+    let 치운 = 0;
+    for (const 항목 of new Set(항목들)) {
+      const 틀 = 항목.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const 쓰임 = new RegExp(`binaryItemIDRef="${틀}"`);
+      const 구역에서 = this.구역들.some((s) => findAll(s.root, 'hc:img').some((e) => getAttr(e, 'binaryItemIDRef') === 항목));
+      if (구역에서) continue;
+      if (쓰임.test(this.머리.toXml())) continue;
+      const 구역이름 = new Set(this.구역이름들);
+      const 딴데서 = this.통.names()
+        .filter((n) => /\.xml$/i.test(n) && !구역이름.has(n) && n !== 부품.header)
+        .some((n) => 쓰임.test(this.통.readText(n)));
+      if (딴데서) continue;
+
+      const hpf = this.통.readText(부품.manifest);
+      const 줄 = [...hpf.matchAll(/<opf:item\b[^>]*\/>/g)].find((m) => new RegExp(`\\bid="${틀}"`).test(m[0]));
+      if (!줄) continue;
+      const href = /\bhref="([^"]+)"/.exec(줄[0])?.[1];
+      this.통.writeText(부품.manifest, hpf.slice(0, 줄.index!) + hpf.slice(줄.index! + 줄[0].length));
+      if (href && this.통.has(href)) this.통.remove(href);
+      치운++;
+    }
+    return 치운;
   }
 
   /**

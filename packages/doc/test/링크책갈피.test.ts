@@ -83,7 +83,7 @@ describe('하이퍼링크', () => {
     expect(d.링크들, '주소를 읽어 낼 수 있어야 한다').toContain('https://x.kr');
   });
 
-  it('**이미 쓰인 id 보다 큰 것을 고른다**', () => {
+  it('**이미 쓰인 id 보다 큰 것을 고른다**', async () => {
     // 겹치면 한글이 fieldEnd 를 엉뚱한 fieldBegin 에 맺는다.
     // **아무 수나 뽑으면 이 시험이 아무것도 안 본다** — 20억 중 하나는 우연히도
     // 안 겹치니 막이가 있으나 없으나 통과한다. 그래서 「쓰인 것 다음 수」로 정하고,
@@ -94,9 +94,18 @@ describe('하이퍼링크', () => {
     expect(원래id.length, 'ref-link 에 링크가 하나 있어야 이 시험이 뭔가를 본다')
       .toBeGreaterThan(0);
 
+    // 새 링크는 **링크 밖 글**에 건다. ref-link 의 글은 「교육부 누리집」 하나뿐이고 그게 다 링크라,
+    // 전에는 그 안의 「교육」 에 겹쳐 걸었다 — 0.10.1 부터 겹쳐 걸기는 거절한다 (고장셋.test.ts 3).
+    // 그래서 링크를 먼저 풀지 않고, 링크 뒤에 글 런을 하나 붙여 거기에 건다.
     const 글있는 = 이미.구역들.flatMap((s) => s.문단들).find((p) => p.글.trim().length >= 2);
     expect(글있는, '글이 든 문단이 있어야 한다').toBeDefined();
-    const r = 이미.링크걸기(이미.이름표.아이디(글있는!.el), 글있는!.글.trim().slice(0, 2), 'https://y.kr');
+    const { createElement, appendChild, createText } = await import('@hwpx/owpml');
+    const 새런 = createElement('hp:run', { charPrIDRef: '0' });
+    const 새글 = createElement('hp:t', {});
+    appendChild(새글, createText(' 바로 가기'));
+    appendChild(새런, 새글);
+    appendChild(글있는!.el, 새런);
+    const r = 이미.링크걸기(이미.이름표.아이디(글있는!.el), '바로', 'https://y.kr');
     expect(r.ok, r.ok ? '' : r.이유).toBe(true);
 
     const 새id = findAll(이미.구역들[0]!.root, 'hp:fieldBegin')

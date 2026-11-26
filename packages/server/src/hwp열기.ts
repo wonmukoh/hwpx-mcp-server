@@ -19,7 +19,7 @@ export interface 바꿔연것 {
   d: 문서;
   바꿈: { 방법: 'hangul' | 'builtin'; 알림: string[]; 저장곳: string; 초: number };
 }
-type 못함 = { ok: false; 이유: string; 어떻게: string };
+type 못함 = { ok: false; 이유: string; 어떻게: string; 보안창?: true };
 
 /** 원본 옆 같은 이름의 .hwpx. 원본 이름이 이미 .hwpx 면(속은 HWP) 겹치지 않게 이름을 바꾼다 */
 export function 바꾼저장곳(원본: string): string {
@@ -48,7 +48,7 @@ function 한글없이(원본: string, 바이트: Buffer, 저장곳: string, 앞�
 
 async function 한글로(원본: string, 저장곳: string): Promise<바꿔연것 | 못함> {
   const r = await 한글로HWPX(원본);
-  if (!r.ok) return { ok: false, 이유: r.이유, 어떻게: '' };
+  if (!r.ok) return { ok: false, 이유: r.이유, 어떻게: '', ...(r.보안창 ? { 보안창: true as const } : {}) };
   try {
     const d = 문서.열기(r.바이트);
     return {
@@ -92,9 +92,11 @@ export async function HWP바꿔열기(
     }
     const r = await 한글로(원본, 저장곳);
     if (r.ok) return r;
+    // 보안 창이면 다시 해 보면 될 수 있다 — 뜨는 때가 일정하지 않다 (2026-11-26)
+    const 다시 = r.보안창 ? '잠시 뒤 다시 해 보라 (창이 뜨는 때가 일정하지 않고, 창 단추는 이 도구가 누르지 않는다). ' : '';
     return {
       ok: false, 이유: `${이름}: ${r.이유}`,
-      어떻게: 종류 === 'hwp5' ? 'convert: "builtin" 으로 한글 없이 글·표를 읽을 수는 있다.' : (겉봉?.어떻게 ?? '한글에서 직접 열어 보라.'),
+      어떻게: 다시 + (종류 === 'hwp5' ? 'convert: "builtin" 으로 한글 없이 글·표를 읽을 수는 있다.' : (겉봉?.어떻게 ?? '한글에서 직접 열어 보라.')),
     };
   }
 

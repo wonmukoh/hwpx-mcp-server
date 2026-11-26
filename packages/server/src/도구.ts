@@ -38,7 +38,7 @@ import { 인자검사, 탈말, 절대경로검사 } from './인자검사.js';
 import { 잘됨, 못함, type 도구결과 } from './결과내기.js';
 import { 문서방, 최대열린수 } from './문서방.js';
 import { HWP바꿔열기, type 바꿔연것 } from './hwp열기.js';
-import { 한글로바꾸기, 한글있나 } from './한글변환.js';
+import { 한글로바꾸기, 한글있나, 보안창어떻게 } from './한글변환.js';
 import { 겉봉보기 } from '@hwpx/container';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
@@ -165,10 +165,15 @@ const 저장스키마 = 묶음('문서를 저장한다', {
   overwrite: 참거짓('이미 있는 파일을 덮어쓸 건가. 기본 false — 켜지 않으면 거절한다'),
   force: 참거짓('연 뒤 밖에서(한글·다른 손잡이) 바뀐 파일이라도 덮어쓴다 — 그 고침은 사라진다. 기본 false'),
   format: 고름(
-    '무엇으로 낼까. hwpx(기본)는 이 도구가 직접 쓴다. hwp·pdf·png 는 **한글이 깔린 PC 에서만** 숨은 한글로 낸다 '
-    + '(몇 초 걸린다). png 는 쪽마다 한 장 — path 가 x.png 면 x-1.png, x-2.png … 로 낸다. '
-    + 'hwp·pdf·png 는 내보내기라 연 문서의 저장 자리는 그대로이고, path 가 꼭 있어야 한다',
+    '무엇으로 낼까. hwpx(기본)는 직접 쓴다. hwp·pdf·png 는 **한글이 깔린 PC 에서** 숨은 한글이 내는 내보내기다 — '
+    + 'path 가 꼭 있어야 하고 연 문서의 저장 자리는 그대로다. png 는 쪽마다 x-1.png, x-2.png …',
     ['hwpx', 'hwp', 'pdf', 'png'],
+  ),
+  // 이 PC 에는 한글 보안 승인 모듈이 없어 「파일에 접근하려는 시도」 창이 때때로 뜬다 (2026-11-26).
+  // 기본은 뜨면 곧바로 제 한글만 끈다. 사용자가 자리에서 허용을 누를 수 있을 때만 이것을 켠다.
+  hangul_wait: 참거짓(
+    'hwp·pdf·png 에서 한글 보안 창이 뜨면 끄지 않고 120초 기다릴까 (기본 false: 곧바로 닫고 까닭을 준다). '
+    + '**사용자가 자리에 있을 때만** 켜고, 창이 뜰 수 있다고 먼저 말하라',
   ),
 }, ['doc_id']);
 
@@ -617,11 +622,9 @@ export const 도구들: 도구[] = [
     name: 'save_document',
     description:
       '문서를 파일로 저장한다. `path` 를 안 주면 연 곳에 덮어쓴다. '
-      + '**이미 있는 파일은 `overwrite: true` 없이 덮어쓰지 않는다.** '
-      + '저장 전에 규격 검사를 돌려, 한글이 못 읽을 파일이면 쓰지 않고 무엇이 문제인지 말한다. '
-      + '`format` 으로 **.hwp·PDF·쪽 그림(PNG)으로도 낸다** — 한글이 깔린 PC 에서 숨은 한글이 낸다. '
-      + '메일에 .hwp 를 붙이거나 쪽 모양을 눈으로 볼 때 쓴다. 한글을 직접 부르는 스크립트를 짜지 마라 '
-      + '(드라이브 파일을 그 자리에서 열면 한글이 보안 창을 띄운다).',
+      + '**이미 있는 파일은 `overwrite: true` 없이 안 덮는다.** '
+      + '저장 전 규격 검사로, 한글이 못 읽을 파일이면 안 쓰고 까닭을 말한다. '
+      + '`format` 으로 **.hwp·PDF·쪽 그림(PNG)도 낸다** (한글이 깔린 PC) — 한글 COM 스크립트를 직접 짜지 마라.',
     inputSchema: 저장스키마,
     outputSchema: 묶음('저장 결과', {
       ok: 참거짓('됐나'),
@@ -630,6 +633,7 @@ export const 도구들: 도구[] = [
       format: 고름('낸 형식', ['hwpx', 'hwp', 'pdf', 'png']),
       files: 목록('png 로 낸 쪽 그림들 (차례대로)', 글자('파일 경로')),
       pages: 정수('한글이 센 쪽 수 (hwp·pdf·png 일 때)'),
+      security_dialog: 참거짓('못 냈을 때 — 한글 보안 창 때문이었다'),
       // **저장했다고 ID 가 사는 것이 아니다.** 이걸 안 알려 줘서, 부르는 쪽이
       // 저장 전에 받아 둔 표 ID 로 다시 연 문서를 가리키다 「못 찾았다」 로 자빠졌다.
       ids_stale: 참거짓(
@@ -644,12 +648,12 @@ export const 도구들: 도구[] = [
       ),
     }, ['ok']),
     annotations: { title: '문서 저장', destructiveHint: true, idempotentHint: true },
-    처리: 검사하고<{ doc_id: string; path?: string; overwrite?: boolean; force?: boolean; format?: 'hwpx' | 내보낼형식 }>(저장스키마, async (인자, 방) => {
+    처리: 검사하고<{ doc_id: string; path?: string; overwrite?: boolean; force?: boolean; format?: 'hwpx' | 내보낼형식; hangul_wait?: boolean }>(저장스키마, async (인자, 방) => {
       const 것 = 문서꺼내기(방, 인자.doc_id);
       if (!것.ok) return 것.결과;
       // **hwp·pdf·png 는 내보내기다.** 연 문서의 저장 자리·저장 표시는 안 건드리고, 읽기만 연 문서에서도 낸다
       if (인자.format !== undefined && 인자.format !== 'hwpx') {
-        return 한글로내보내기(것.it, 인자 as { path?: string; overwrite?: boolean; format: 내보낼형식 });
+        return 한글로내보내기(것.it, 인자 as { path?: string; overwrite?: boolean; format: 내보낼형식; hangul_wait?: boolean });
       }
       if (것.it.읽기만) {
         return 못함(
@@ -2538,7 +2542,7 @@ type 내보낼형식 = 'hwp' | 'pdf' | 'png';
  */
 async function 한글로내보내기(
   it: { d: 문서; 안저장?: boolean },
-  인자: { path?: string; overwrite?: boolean; format: 내보낼형식 },
+  인자: { path?: string; overwrite?: boolean; format: 내보낼형식; hangul_wait?: boolean },
 ): Promise<도구결과> {
   const 형식 = 인자.format;
   if (!인자.path) {
@@ -2587,8 +2591,18 @@ async function 한글로내보내기(
     return 못함(`내보내기 전 굽기를 막았다: ${(e as Error).message.split('\n')[0]}`, '위 문제를 고치고 다시 하라.');
   }
 
-  const r = await 한글로바꾸기({ 바이트, 확장자: '.hwpx' }, 형식.toUpperCase() as 'HWP' | 'PDF' | 'PNG');
-  if (!r.ok) return 못함(`한글로 ${형식.toUpperCase()} 를 못 냈다: ${r.이유}`, '한글이 떠서 대화상자를 띄웠는지 보라. HWPX 로 저장해 한글에서 직접 내도 된다.');
+  const r = await 한글로바꾸기(
+    { 바이트, 확장자: '.hwpx' }, 형식.toUpperCase() as 'HWP' | 'PDF' | 'PNG', undefined, undefined, 인자.hangul_wait === true,
+  );
+  if (!r.ok) {
+    return 못함(
+      `한글로 ${형식.toUpperCase()} 를 못 냈다: ${r.이유}`,
+      r.보안창
+        ? (인자.hangul_wait ? '사용자에게 창의 「허용」을 누르게 하거나, HWPX 로 저장해 사용자가 한글에서 직접 내게 하라. 창 단추는 이 도구가 누르지 않는다.' : 보안창어떻게)
+        : 'HWPX 로 저장해 한글에서 직접 내도 된다. 미리보기만이면 render_html 을 써라.',
+      r.보안창 ? { security_dialog: true } : undefined,
+    );
+  }
 
   const 낸것 = 형식 === 'png' ? r.파일들.map((_, i) => 쪽이름(i + 1)) : [낼곳];
   try {

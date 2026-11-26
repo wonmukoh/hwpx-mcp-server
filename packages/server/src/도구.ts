@@ -38,6 +38,7 @@ import { 인자검사, 탈말, 절대경로검사 } from './인자검사.js';
 import { 잘됨, 못함, type 도구결과 } from './결과내기.js';
 import { 문서방, 최대열린수 } from './문서방.js';
 import { HWP바꿔열기, type 바꿔연것 } from './hwp열기.js';
+import { 한글로바꾸기, 한글있나 } from './한글변환.js';
 import { 겉봉보기 } from '@hwpx/container';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
@@ -163,6 +164,12 @@ const 저장스키마 = 묶음('문서를 저장한다', {
   path: 절대경로('저장할 곳. 안 주면 연 곳에 덮어쓴다'),
   overwrite: 참거짓('이미 있는 파일을 덮어쓸 건가. 기본 false — 켜지 않으면 거절한다'),
   force: 참거짓('연 뒤 밖에서(한글·다른 손잡이) 바뀐 파일이라도 덮어쓴다 — 그 고침은 사라진다. 기본 false'),
+  format: 고름(
+    '무엇으로 낼까. hwpx(기본)는 이 도구가 직접 쓴다. hwp·pdf·png 는 **한글이 깔린 PC 에서만** 숨은 한글로 낸다 '
+    + '(몇 초 걸린다). png 는 쪽마다 한 장 — path 가 x.png 면 x-1.png, x-2.png … 로 낸다. '
+    + 'hwp·pdf·png 는 내보내기라 연 문서의 저장 자리는 그대로이고, path 가 꼭 있어야 한다',
+    ['hwpx', 'hwp', 'pdf', 'png'],
+  ),
 }, ['doc_id']);
 
 const 닫기스키마 = 묶음('문서를 닫는다', { doc_id }, ['doc_id']);
@@ -611,12 +618,18 @@ export const 도구들: 도구[] = [
     description:
       '문서를 파일로 저장한다. `path` 를 안 주면 연 곳에 덮어쓴다. '
       + '**이미 있는 파일은 `overwrite: true` 없이 덮어쓰지 않는다.** '
-      + '저장 전에 규격 검사를 돌려, 한글이 못 읽을 파일이면 쓰지 않고 무엇이 문제인지 말한다.',
+      + '저장 전에 규격 검사를 돌려, 한글이 못 읽을 파일이면 쓰지 않고 무엇이 문제인지 말한다. '
+      + '`format` 으로 **.hwp·PDF·쪽 그림(PNG)으로도 낸다** — 한글이 깔린 PC 에서 숨은 한글이 낸다. '
+      + '메일에 .hwp 를 붙이거나 쪽 모양을 눈으로 볼 때 쓴다. 한글을 직접 부르는 스크립트를 짜지 마라 '
+      + '(드라이브 파일을 그 자리에서 열면 한글이 보안 창을 띄운다).',
     inputSchema: 저장스키마,
     outputSchema: 묶음('저장 결과', {
       ok: 참거짓('됐나'),
-      path: 글자('저장한 곳'),
-      bytes: 정수('파일 크기'),
+      path: 글자('저장한 곳 (png 면 첫 쪽)'),
+      bytes: 정수('파일 크기 (png 면 다 더한 것)'),
+      format: 고름('낸 형식', ['hwpx', 'hwp', 'pdf', 'png']),
+      files: 목록('png 로 낸 쪽 그림들 (차례대로)', 글자('파일 경로')),
+      pages: 정수('한글이 센 쪽 수 (hwp·pdf·png 일 때)'),
       // **저장했다고 ID 가 사는 것이 아니다.** 이걸 안 알려 줘서, 부르는 쪽이
       // 저장 전에 받아 둔 표 ID 로 다시 연 문서를 가리키다 「못 찾았다」 로 자빠졌다.
       ids_stale: 참거짓(
@@ -631,9 +644,13 @@ export const 도구들: 도구[] = [
       ),
     }, ['ok']),
     annotations: { title: '문서 저장', destructiveHint: true, idempotentHint: true },
-    처리: 검사하고<{ doc_id: string; path?: string; overwrite?: boolean; force?: boolean }>(저장스키마, (인자, 방) => {
+    처리: 검사하고<{ doc_id: string; path?: string; overwrite?: boolean; force?: boolean; format?: 'hwpx' | 내보낼형식 }>(저장스키마, async (인자, 방) => {
       const 것 = 문서꺼내기(방, 인자.doc_id);
       if (!것.ok) return 것.결과;
+      // **hwp·pdf·png 는 내보내기다.** 연 문서의 저장 자리·저장 표시는 안 건드리고, 읽기만 연 문서에서도 낸다
+      if (인자.format !== undefined && 인자.format !== 'hwpx') {
+        return 한글로내보내기(것.it, 인자 as { path?: string; overwrite?: boolean; format: 내보낼형식 });
+      }
       if (것.it.읽기만) {
         return 못함(
           '읽기만 하려고 연 문서다',
@@ -657,7 +674,9 @@ export const 도구들: 도구[] = [
       if (!/\.hwpx$/i.test(낼곳)) {
         return 못함(
           `${낼곳} 은 .hwpx 가 아니다`,
-          '이 도구는 HWPX 로만 쓴다. 이름 끝을 .hwpx 로 줘라 (옛 .hwp 로는 못 쓴다).',
+          /\.(hwp|pdf|png)$/i.test(낼곳)
+            ? `${path.extname(낼곳).slice(1).toLowerCase()} 로 내려면 format: "${path.extname(낼곳).slice(1).toLowerCase()}" 를 같이 줘라 (한글이 깔린 PC 에서만 된다).`
+            : '이름 끝을 .hwpx 로 줘라. .hwp·PDF·PNG 로 내려면 format 을 같이 줘라.',
         );
       }
 
@@ -2504,4 +2523,93 @@ function 칸줄글(el: unknown): string {
   return childrenNamed(목록, 'hp:p')
     .map((p) => childrenNamed(p, 'hp:run').map((r) => 런글읽기(r)).join(''))
     .join('\n');
+}
+
+// ── 한글로 내보내기 (save_document 의 format: hwp·pdf·png) ─────────────────────
+
+type 내보낼형식 = 'hwp' | 'pdf' | 'png';
+
+/**
+ * 연 문서를 HWPX 바이트로 구워 **숨은 한글에 임시 사본으로** 열게 하고, HWP·PDF·쪽 그림으로 받는다.
+ * `.hwp` 를 열 때와 같은 길(`한글로바꾸기`) — 임시 폴더, ASCII 이름, 제가 띄운 한글만 닫기.
+ * 세션이 한글 COM 을 그때그때 짜서 드라이브 파일을 그 자리에서 열면 보안 창이 떴다 (2026-11-20). 그 일을 이것이 맡는다.
+ *
+ * 내보내기다: 연 문서의 저장 자리(`경로`)·저장 표시는 안 바꾼다. 읽기만 연 문서에서도 낸다.
+ */
+async function 한글로내보내기(
+  it: { d: 문서; 안저장?: boolean },
+  인자: { path?: string; overwrite?: boolean; format: 내보낼형식 },
+): Promise<도구결과> {
+  const 형식 = 인자.format;
+  if (!인자.path) {
+    return 못함(`format: "${형식}" 는 path 가 있어야 한다`, `낼 곳을 절대 경로로 줘라 (끝은 .${형식}).`);
+  }
+  const 낼곳 = 인자.path;
+  const 절대 = 절대경로검사(낼곳);
+  if (!절대.ok) return 못함(절대.이유, 절대.어떻게);
+  const 이름탈 = 파일이름검사(낼곳);
+  if (이름탈) return 못함(이름탈.이유, 이름탈.어떻게);
+  if (path.extname(낼곳).toLowerCase() !== `.${형식}`) {
+    return 못함(`${path.basename(낼곳)} 은 .${형식} 가 아니다`, `format: "${형식}" 이면 이름 끝을 .${형식} 로 줘라.`);
+  }
+  const 폴더 = path.dirname(낼곳);
+  if (!fs.existsSync(폴더)) return 못함(`${폴더} 폴더가 없다`, '있는 폴더를 주거나 폴더를 먼저 만들어라.');
+  if (!한글있나()) {
+    return 못함(
+      `이 PC 에는 한글(자동화 개체)이 없어 ${형식.toUpperCase()} 로 못 낸다`,
+      'HWPX(format 없이)로 저장해서 한글이 깔린 PC 에서 열어 내라. 미리보기만이면 render_html 을 써라.',
+    );
+  }
+  // png 는 쪽마다 x-1.png, x-2.png … 쪽 수를 모르니 이름이 겹칠 만한 것이 있으면 먼저 막는다
+  const 바탕 = 낼곳.slice(0, -4);
+  const 쪽이름 = (n: number) => `${바탕}-${n}.png`;
+  if (!인자.overwrite) {
+    const 겹침 = 형식 === 'png'
+      ? fs.readdirSync(폴더).filter((f) => {
+        const 앞 = `${path.basename(바탕)}-`.toLowerCase();
+        const 이름 = f.toLowerCase();
+        return 이름.startsWith(앞) && /^\d+\.png$/.test(이름.slice(앞.length));
+      })
+      : (fs.existsSync(낼곳) ? [path.basename(낼곳)] : []);
+    if (겹침.length) {
+      return 못함(`이미 있다: ${겹침.slice(0, 5).join(', ')}`, '덮어쓰려면 overwrite: true 를 같이 주거나, 다른 path 를 적어라.');
+    }
+  }
+
+  const 탈 = it.d.검사();
+  if (탈.length) {
+    return 못함(`이대로는 한글이 못 읽는다 (${탈.length}건)`, `고칠 것:\n${탈.map((t) => `  - ${t}`).join('\n')}`);
+  }
+  let 바이트: Buffer;
+  try {
+    바이트 = it.d.저장();
+  } catch (e) {
+    return 못함(`내보내기 전 굽기를 막았다: ${(e as Error).message.split('\n')[0]}`, '위 문제를 고치고 다시 하라.');
+  }
+
+  const r = await 한글로바꾸기({ 바이트, 확장자: '.hwpx' }, 형식.toUpperCase() as 'HWP' | 'PDF' | 'PNG');
+  if (!r.ok) return 못함(`한글로 ${형식.toUpperCase()} 를 못 냈다: ${r.이유}`, '한글이 떠서 대화상자를 띄웠는지 보라. HWPX 로 저장해 한글에서 직접 내도 된다.');
+
+  const 낸것 = 형식 === 'png' ? r.파일들.map((_, i) => 쪽이름(i + 1)) : [낼곳];
+  try {
+    for (const [i, f] of 낸것.entries()) {
+      const 임시 = path.join(폴더, `.${path.basename(f)}.${process.pid}.${Date.now()}.tmp`);
+      fs.writeFileSync(임시, r.파일들[i]!);
+      fs.renameSync(임시, f);
+    }
+  } catch (e) {
+    const 말 = 파일오류말(e, '쓰');
+    return 못함(말.이유, 말.어떻게);
+  }
+  const 합 = r.파일들.reduce((n, b) => n + b.length, 0);
+  return 잘됨(
+    `${형식 === 'png' ? `쪽 그림 ${낸것.length}장 (${path.basename(낸것[0]!)} …)` : path.basename(낼곳)} 로 냈다 — 한글로 (${r.초.toFixed(1)}초`
+    + `${r.쪽수 !== undefined ? `, ${r.쪽수}쪽` : ''}, ${합.toLocaleString()}바이트)`
+    + (it.안저장 ? '\n\n내보내기만 했다. **HWPX 는 아직 저장하지 않았다** — 고친 것을 남기려면 format 없이 save_document 를 부르라.' : ''),
+    {
+      ok: true, path: 낸것[0]!, bytes: 합, format: 형식,
+      ...(형식 === 'png' ? { files: 낸것 } : {}),
+      ...(r.쪽수 !== undefined ? { pages: r.쪽수 } : {}),
+    },
+  );
 }

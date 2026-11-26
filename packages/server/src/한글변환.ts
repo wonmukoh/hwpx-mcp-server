@@ -17,6 +17,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { BMP를PNG로 } from './쪽그림.js';
 
 let 있나기억: boolean | undefined;
 
@@ -35,6 +36,9 @@ export function 한글있나(): boolean {
 export function 한글있나잊기(): void { 있나기억 = undefined; }
 
 // `-Command` 로 넘긴다 — 큰따옴표 없이, ASCII 만 (실측 16항: 스크립트 인코딩이 틀리면 한글이 「못 연다」 한다)
+/** 한글이 내는 형식 — SaveAs 형식 이름. PNG 는 SaveAs 가 아니라 쪽마다 CreatePageImage(BMP)다 */
+export type 한글형식 = 'HWPX' | 'HWP' | 'PDF' | 'PNG';
+
 const 스크립트 = [
   "$ErrorActionPreference = 'Stop'",
   '$before = @(Get-Process Hwp -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })',
@@ -46,7 +50,10 @@ const 스크립트 = [
   "$ok = $hwp.Open($env:HWPX_IN, '', 'forceopen:true')",
   "if (-not $ok) { 'OPENFAIL'; try { $hwp.Clear(1) | Out-Null } catch {}; $hwp.Quit(); exit 3 }",
   '$pages = $hwp.PageCount',
-  "$saved = $hwp.SaveAs($env:HWPX_OUT, 'HWPX', '')",
+  "if ($env:HWPX_FMT -eq 'PNG') {",
+  "  $saved = $true",
+  "  for ($i = 0; $i -lt $pages; $i++) { $r = $hwp.CreatePageImage((Join-Path $env:HWPX_OUTDIR ('p' + ($i + 1) + '.bmp')), $i, [int]$env:HWPX_DPI, 24, 'bmp'); if (-not $r) { $saved = $false } }",
+  "} else { $saved = $hwp.SaveAs($env:HWPX_OUT, $env:HWPX_FMT, '') }",
   "'DONE saved=' + $saved + ' pages=' + $pages",
   'try { $hwp.Clear(1) | Out-Null } catch {}',
   '$hwp.Quit()',
@@ -65,24 +72,51 @@ export type 한글변환결과 =
   | { ok: true; 바이트: Buffer; 쪽수: number | undefined; 초: number }
   | { ok: false; 이유: string };
 
+export type 한글내보낸결과 =
+  | { ok: true; 파일들: Buffer[]; 쪽수: number | undefined; 초: number }
+  | { ok: false; 이유: string };
+
 /**
  * `.hwp`(또는 한글이 여는 다른 형식) 파일을 한글로 열어 HWPX 바이트로 돌려준다.
  * 원본은 건드리지 않는다. 실패하면 이유를 준다 (던지지 않는다).
  */
 export async function 한글로HWPX(원본: string, 제한ms = 60_000): Promise<한글변환결과> {
+  const r = await 한글로바꾸기({ 경로: 원본, 확장자: path.extname(원본) || '.hwp' }, 'HWPX', 제한ms);
+  return r.ok ? { ok: true, 바이트: r.파일들[0]!, 쪽수: r.쪽수, 초: r.초 } : r;
+}
+
+/**
+ * 한글로 열어 다른 형식으로 낸다. 입력은 파일 경로나 바이트. **언제나 임시 폴더에 ASCII 이름으로 베껴서 연다** —
+ * 드라이브 같은 자리의 파일을 그 자리에서 열면 한글이 「파일에 접근하려는 시도」 보안 창을 띄웠다
+ * (2026-11-20, `자료/실측.md` 42항). PNG 는 쪽마다 한 장이고 차례대로 돌려준다.
+ */
+export async function 한글로바꾸기(
+  입력: { 경로?: string; 바이트?: Buffer; 확장자: string },
+  형식: 한글형식,
+  제한ms = 60_000,
+  dpi = 100,
+): Promise<한글내보낸결과> {
   if (!한글있나()) return { ok: false, 이유: '이 PC 에 한글(자동화 개체)이 없다' };
   const 시작 = Date.now();
   const 자리 = fs.mkdtempSync(path.join(os.tmpdir(), 'hwpx-mcp-hwp-'));
-  const 넣을것 = path.join(자리, `in${path.extname(원본) || '.hwp'}`); // 이름은 ASCII 로 — 한글 경로에서 한글이 멈춘 일이 있다
-  const 낼것 = path.join(자리, 'out.hwpx');
+  // 이름은 ASCII 로 — 한글 경로에서 한글이 멈춘 일이 있다
+  const 넣을것 = path.join(자리, `in${입력.확장자.startsWith('.') ? 입력.확장자 : `.${입력.확장자}`}`);
+  const 낼것 = path.join(자리, `out.${형식 === 'PNG' ? 'png' : 형식.toLowerCase()}`);
+  const 쪽자리 = path.join(자리, 'pages');
   const pid파일 = path.join(자리, 'hwp.pid');
   fs.writeFileSync(pid파일, '');
   try {
-    fs.copyFileSync(원본, 넣을것);
+    if (입력.바이트) fs.writeFileSync(넣을것, 입력.바이트);
+    else if (입력.경로) fs.copyFileSync(입력.경로, 넣을것);
+    else return { ok: false, 이유: '열 것이 없다' };
+    if (형식 === 'PNG') fs.mkdirSync(쪽자리);
     const 말 = await new Promise<{ 코드: number | null; 나온말: string; 시간넘음: boolean }>((풀기) => {
       const p = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', 스크립트], {
         windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, HWPX_IN: 넣을것, HWPX_OUT: 낼것, HWPX_HWP_PIDFILE: pid파일 },
+        env: {
+          ...process.env, HWPX_IN: 넣을것, HWPX_OUT: 낼것, HWPX_OUTDIR: 쪽자리, HWPX_FMT: 형식,
+          HWPX_DPI: String(Math.round(dpi)), HWPX_HWP_PIDFILE: pid파일,
+        },
       });
       let 나온말 = '';
       p.stdout.on('data', (d) => { 나온말 += d; });
@@ -94,12 +128,25 @@ export async function 한글로HWPX(원본: string, 제한ms = 60_000): Promise<
     });
     if (말.시간넘음) return { ok: false, 이유: `한글이 ${Math.round(제한ms / 1000)}초 안에 못 끝냈다 (보안 승인 창이나 오류 창에 걸렸을 수 있다)` };
     if (/OPENFAIL/.test(말.나온말)) return { ok: false, 이유: '한글이 이 파일을 못 열었다' };
-    const 됨 = /DONE saved=True/i.test(말.나온말);
-    if (!됨 || !fs.existsSync(낼것)) {
-      return { ok: false, 이유: `한글로 바꾸지 못했다: ${말.나온말.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 200) || `종료 코드 ${말.코드}`}` };
-    }
     const 쪽 = /pages=(\d+)/.exec(말.나온말);
-    return { ok: true, 바이트: fs.readFileSync(낼것), 쪽수: 쪽 ? Number(쪽[1]) : undefined, 초: (Date.now() - 시작) / 1000 };
+    const 쪽수 = 쪽 ? Number(쪽[1]) : undefined;
+    if (!/DONE saved=True/i.test(말.나온말)) {
+      return { ok: false, 이유: `한글이 ${형식} 로 내지 못했다: ${말.나온말.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 200) || `종료 코드 ${말.코드}`}` };
+    }
+    let 파일들: Buffer[];
+    if (형식 === 'PNG') {
+      파일들 = [];
+      for (let i = 1; i <= (쪽수 ?? 0); i++) {
+        const f = path.join(쪽자리, `p${i}.bmp`);
+        if (!fs.existsSync(f)) return { ok: false, 이유: `한글이 ${i}쪽 그림을 안 만들었다` };
+        파일들.push(BMP를PNG로(fs.readFileSync(f)));
+      }
+      if (!파일들.length) return { ok: false, 이유: '한글이 쪽 그림을 하나도 안 만들었다' };
+    } else {
+      if (!fs.existsSync(낼것)) return { ok: false, 이유: `한글이 ${형식} 파일을 안 만들었다` };
+      파일들 = [fs.readFileSync(낼것)];
+    }
+    return { ok: true, 파일들, 쪽수, 초: (Date.now() - 시작) / 1000 };
   } catch (e) {
     return { ok: false, 이유: `한글로 바꾸다 오류: ${(e as Error).message.split('\n')[0]}` };
   } finally {

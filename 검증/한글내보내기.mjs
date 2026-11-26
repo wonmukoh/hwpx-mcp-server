@@ -60,6 +60,9 @@ for (const 이름 of 표본들) {
     const 들 = g.structuredContent.files;
     const 머리맞나 = 들.every((f) => fs.readFileSync(f).subarray(1, 4).toString('latin1') === 'PNG');
     보기(`png ${들.length}장 (${g.structuredContent.pages}쪽) — 쪽 수만큼, PNG 머리가 맞다`, 들.length === g.structuredContent.pages && 머리맞나);
+    // **쪽 크기도 본다** — 2026-11-26 에 머리만 보다가 388×18 흰 그림을 「됐다」 로 넘겼다
+    const 크기들 = 들.map((f) => { const b = fs.readFileSync(f); return `${b.readUInt32BE(16)}×${b.readUInt32BE(20)}`; });
+    보기(`png 쪽 크기 ${크기들.join(', ')} — 쪽 크기와 맞다 (notes 없음)`, !g.structuredContent.notes);
   }
   보기('원본 HWPX 바이트가 그대로다', 해시(원본) === 전);
 }

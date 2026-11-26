@@ -628,6 +628,7 @@ export const 도구들: 도구[] = [
       bytes: 정수('파일 크기 (png 면 다 더한 것)'),
       format: 고름('낸 형식', ['hwpx', 'hwp', 'pdf', 'png']),
       files: 목록('png 로 낸 쪽 그림들 (차례대로)', 글자('파일 경로')),
+      notes: 목록('알아 둘 것 (쪽 그림 크기가 쪽과 다를 때)', 글자('알림')),
       pages: 정수('한글이 센 쪽 수 (hwp·pdf·png 일 때)'),
       security_dialog: 참거짓('못 냈을 때 — 한글 보안 창 때문이었다'),
       // **저장했다고 ID 가 사는 것이 아니다.** 이걸 안 알려 줘서, 부르는 쪽이
@@ -2604,14 +2605,40 @@ async function 한글로내보내기(
     return 못함(말.이유, 말.어떻게);
   }
   const 합 = r.파일들.reduce((n, b) => n + b.length, 0);
+  const 알림 = 형식 === 'png' ? 쪽그림크기살피기(r.파일들, it.d) : [];
   return 잘됨(
     `${형식 === 'png' ? `쪽 그림 ${낸것.length}장 (${path.basename(낸것[0]!)} …)` : path.basename(낼곳)} 로 냈다 — 한글로 (${r.초.toFixed(1)}초`
     + `${r.쪽수 !== undefined ? `, ${r.쪽수}쪽` : ''}, ${합.toLocaleString()}바이트)`
+    + (알림.length ? `\n\n${알림.join('\n')}` : '')
     + (it.안저장 ? '\n\n내보내기만 했다. **HWPX 는 아직 저장하지 않았다** — 고친 것을 남기려면 format 없이 save_document 를 부르라.' : ''),
     {
       ok: true, path: 낸것[0]!, bytes: 합, format: 형식,
       ...(형식 === 'png' ? { files: 낸것 } : {}),
       ...(r.쪽수 !== undefined ? { pages: r.쪽수 } : {}),
+      ...(알림.length ? { notes: 알림 } : {}),
     },
   );
+}
+
+/**
+ * **쪽 그림 크기가 쪽 크기와 맞나.** 2026-11-26 실측에서 빈 칸만 든 표 문서의 쪽 그림이 388×18 화소로 나왔다
+ * (다른 것은 100dpi A4 827×1169). 우리 BMP→PNG 는 BMP 머리의 크기를 그대로 쓰므로 한글이 낸 그림 크기로 보이나,
+ * 까닭은 아직 모른다. **조용히 넘기지 않고 알린다** — 「쪽 그림을 냈다」 만 믿고 쓰면 빈 띠 그림을 붙이게 된다.
+ * 가로·세로가 바뀐 것(가로 쪽)과 ±2% 는 맞다고 본다.
+ */
+export function 쪽그림크기살피기(그림들: Buffer[], d: 문서, dpi = 100): string[] {
+  const 크기 = d.구역들[0]?.용지크기;
+  if (!크기) return [];
+  const w = Math.round((크기.너비 / 7200) * dpi);
+  const h = Math.round((크기.높이 / 7200) * dpi);
+  const 가깝나 = (a: number, b: number) => Math.abs(a - b) <= Math.max(3, b * 0.02);
+  const 알림: string[] = [];
+  그림들.forEach((b, i) => {
+    if (b.length < 24) return;
+    const pw = b.readUInt32BE(16);
+    const ph = b.readUInt32BE(20);
+    if ((가깝나(pw, w) && 가깝나(ph, h)) || (가깝나(pw, h) && 가깝나(ph, w))) return;
+    알림.push(`${i + 1}쪽 그림이 ${pw}×${ph} 화소다 — 쪽 크기(${dpi}dpi ${w}×${h})와 다르다. 한글이 낸 그림 크기다 (까닭 모름). 쓰기 전에 열어 보라`);
+  });
+  return 알림;
 }

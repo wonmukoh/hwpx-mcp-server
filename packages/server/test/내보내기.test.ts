@@ -129,3 +129,30 @@ describe('쪽 그림 — BMP 를 PNG 로', () => {
     expect(() => BMP를PNG로(Buffer.alloc(100))).toThrow(/BMP/);
   });
 });
+
+describe('쪽 그림 크기가 쪽과 다르면 알린다 (2026-11-26 388×18)', () => {
+  const PNG크기 = (w: number, h: number) => {
+    const b = Buffer.alloc(33);
+    b.write('\x89PNG\r\n\x1a\n', 0, 'latin1');
+    b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1');
+    b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+    return b;
+  };
+
+  it('100dpi A4(827×1169) 는 알리지 않는다 — 가로 쪽(1169×827)도', async () => {
+    const { 쪽그림크기살피기 } = await import('../src/도구.js');
+    const { 방, doc_id } = await 열기(true);
+    const d = 방.꺼내기(doc_id)!.d;
+    expect(쪽그림크기살피기([PNG크기(827, 1169), PNG크기(1169, 827)], d)).toEqual([]);
+  });
+
+  it('**388×18 은 알린다** — 몇 쪽인지, 기대한 크기와 함께', async () => {
+    const { 쪽그림크기살피기 } = await import('../src/도구.js');
+    const { 방, doc_id } = await 열기(true);
+    const d = 방.꺼내기(doc_id)!.d;
+    const 알림 = 쪽그림크기살피기([PNG크기(827, 1169), PNG크기(388, 18)], d);
+    expect(알림.length).toBe(1);
+    expect(알림[0]).toMatch(/^2쪽 그림이 388×18 화소다/);
+    expect(알림[0]).toMatch(/827×1169/);
+  });
+});

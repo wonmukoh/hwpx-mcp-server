@@ -44,9 +44,17 @@ describe('한글 없이 HWP 읽기 — 원본 HWPX 와 글이 같다', () => {
       expect(바꾼.열림['converted_by']).toBe('builtin');
       // 각주는 옮긴 것에서 [주 n] 으로 끝에 붙고, 머리말은 get_content 에서 나오는 자리가 다르다.
       // 칸 안 표는 ` | ` 로 펴진다. 그래서 그 표시를 빼고 **글자 모음**으로 견준다 (순서는 위 짜임 시험이 본다)
-      const 본문만 = 바꾼.글.replace(/\[주 \d+\] /g, '').replace(/\|/g, '');
+      // 전체 글은 이제 표를 `[tbl_… 줄×칸]` 과 `줄번호|칸|칸` 으로 낸다 (0.11.0). 표 ID 는 문서마다 다르니
+      // 표 표기(머리 줄·줄 번호·합친 자리 `<` `^`·아래로 뺀 칸 `>cell_…`·`<br>`)를 걷고 글자만 견준다.
+      const 표걷기 = (s: string) => s.split('\n').map((줄) => {
+        if (/^\[(tbl|cell)_[^\]]*\]$|^\[\/\]$/.test(줄)) return '';
+        const m = /^\d+(?:~\d+)?\|(.*)$/.exec(줄);
+        if (!m) return 줄;
+        return m[1]!.split('|').filter((칸) => 칸 !== '<' && 칸 !== '^' && !/^>cell_/.test(칸)).join('').replace(/<br>/g, '');
+      }).join('\n');
+      const 본문만 = 표걷기(바꾼.글).replace(/\[주 \d+\] /g, '').replace(/\|/g, '');
       const 모음 = (s: string) => [...납작(s)].sort().join('');
-      expect(모음(본문만)).toBe(모음(원본.글));
+      expect(모음(본문만)).toBe(모음(표걷기(원본.글).replace(/\|/g, '')));
     });
   }
 });

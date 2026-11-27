@@ -99,7 +99,9 @@ let 연것;
   // 「돌려줬다」 만 보면 빈 껍데기도 통과한다.
   {
     const 뼈 = await 부르기('get_content', { doc_id: 연것 }, 방);
-    const 문서글 = String(뼈.structuredContent?.text ?? '');
+    // 전체 글에는 0.11.0 부터 표 표기(`[tbl_abcde 3×4]` · `>cell_…` · `[cell_…]`)가 든다 — 그 ID 는 글이 아니라
+    // HTML 에 없다. 걷고 나서 낱말을 고른다 (안 걷으면 표 ID 를 낱말로 집어 「글이 안 들어 있다」 고 한다).
+    const 문서글 = String(뼈.structuredContent?.text ?? '').replace(/\[\/?(?:tbl|cell)_[^\]]*\]|>cell_\w+|\[\/\]/g, ' ');
     const 낱말 = (문서글.match(/[가-힣A-Za-z0-9]{4,}/g) ?? [])[0];
     const r = await 부르기('render_html', { doc_id: 연것 }, 방);
     const html = String(r.structuredContent?.html ?? '');

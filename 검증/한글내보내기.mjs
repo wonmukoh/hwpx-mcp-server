@@ -25,6 +25,7 @@ if (막힘) { console.error(`✗ ${막힘}`); process.exit(2); }
 const B = (p) => pathToFileURL(path.join(뿌리, '검증', '.빌드전체', 'packages', p, 'src', 'index.js')).href;
 const { 문서방, 도구부르기 } = await import(B('server'));
 const { HWP읽기, HWP날글 } = await import(B('hwpx'));
+const { 곁글인가 } = await import(B('doc'));
 
 const 표본들 = ['ref-text-basic', 'ref-table-merge', 'ref-section-break', 'ref-image'];
 const 임시 = fs.mkdtempSync(path.join(os.tmpdir(), 'hwpx-내보내기-'));
@@ -40,7 +41,10 @@ for (const 이름 of 표본들) {
   const 방 = new 문서방();
   const o = await 도구부르기('open_document', { path: 원본, read_only: true }, 방);
   const doc_id = o.structuredContent.doc_id;
-  const 원글 = (await 도구부르기('get_content', { doc_id }, 방)).structuredContent.text;
+  // 글만 견준다 — `get_content` 의 전체 글은 0.11.0 부터 표 표기(`[tbl_… 3×3]` · `0||<|`)가 들어 있어
+  // 한글이 낸 .hwp 의 날글과 글자가 안 맞는다. 문서 층에서 문단 글을 그대로 모은다 (전에 `get_content` 가 내던 꼴).
+  const 원글 = 방.꺼내기(doc_id).d.구역들
+    .flatMap((s) => s.모든문단들.filter((p) => !곁글인가(p.el)).map((p) => p.글)).join('\n');
   console.log(`${이름}`);
 
   const h = await 도구부르기('save_document', { doc_id, path: path.join(임시, `${이름}.hwp`), format: 'hwp' }, 방);

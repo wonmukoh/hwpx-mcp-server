@@ -311,9 +311,10 @@ const 고장들 = [
   ],
   [
     '각주·메모 글을 본문 글에 섞어 준다 (읽는 쪽이 본문인 줄 안다)',
-    'packages/server/src/도구.ts',
-    '          .flatMap((s) => s.모든문단들.filter((p) => !곁글인가(p.el)).map((p) => p.글))',
-    '          .flatMap((s) => s.모든문단들.map((p) => p.글))',
+    // 0.11.0 에서 전체 글을 `표글.ts` 가 낸다 — 곁글은 내려가면서 가른다
+    'packages/server/src/표글.ts',
+    "const 곁글뿌리 = (e: ElementNode) => e.name === 'hp:footNote' || e.name === 'hp:endNote'",
+    "const 곁글뿌리 = (e: ElementNode) => e.name === 'hp:안걸림' || e.name === 'hp:안걸림2'",
     'packages/server',
   ],
   [
@@ -429,6 +430,63 @@ const 고장들 = [
     '    if ((가깝나(pw, w) && 가깝나(ph, h)) || (가깝나(pw, h) && 가깝나(ph, w))) return;',
     '    return;',
     'packages/server/test/내보내기.test.ts',
+  ],
+  // ── 2026-11-27 kordoc 참조 (0.11.0) — 표 짜임 읽기·검산·라벨 채우기·목록 다듬기 ──
+  [
+    '전체 글에서 표 제목(캡션)을 빠뜨린다 (「< … 개요 >」 가 사라진다)',
+    'packages/server/src/표글.ts',
+    "  for (const c of childrenNamed(t, 'hp:caption')) 훑기(c, 제목줄, 이름);",
+    '',
+    'packages/server/test/표짜임.test.ts',
+  ],
+  [
+    '합친 자리를 빈 칸처럼 낸다 (칸 번호를 셈하면 딴 칸을 고친다)',
+    'packages/server/src/표글.ts',
+    "        지도[y]![x] = y === a.row && x === a.col ? 글 : (y === a.row ? '<' : '^');",
+    "        지도[y]![x] = y === a.row && x === a.col ? 글 : '';",
+    'packages/server/test/표짜임.test.ts',
+  ],
+  [
+    '틀린 요일을 보고도 말하지 않는다',
+    'packages/server/src/검산.ts',
+    '    else if (맞는 !== m[4]) 탈.push(',
+    '    else if (false) 탈.push(',
+    'packages/server/test/검산.test.ts',
+  ],
+  [
+    '양식의 자리표시 날짜를 틀린 날짜라 한다 (「2026. 00. 00.(월)」)',
+    'packages/server/src/검산.ts',
+    '    if (달 === 0 || 날 === 0) continue;',
+    '',
+    'packages/server/test/검산.test.ts',
+  ],
+  [
+    '합계 줄 아래 줄까지 더해 합계가 틀렸다 한다 (예시 줄이 낀 표)',
+    'packages/server/src/검산.ts',
+    '  if (합줄 !== 줄수 - 1) return [];',
+    '',
+    'packages/server/test/검산.test.ts',
+  ],
+  [
+    '라벨이 여러 곳인데 첫 곳에 넣는다 (남의 칸을 채운다)',
+    'packages/server/src/채우기.ts',
+    '  if (맞은.length > 1) {',
+    '  if (false) {',
+    'packages/server/test/채우기.test.ts',
+  ],
+  [
+    '값이 든 칸도 빈 칸으로 보고 덮는다 (적힌 값이 사라진다)',
+    'packages/server/src/채우기.ts',
+    '          if (빈값인가(옆.글)) { 것.넣을칸 = id; 것.어디 = 어디; break; }',
+    '          if (true) { 것.넣을칸 = id; 것.어디 = 어디; break; }',
+    'packages/server/test/채우기.test.ts',
+  ],
+  [
+    '목록에서 낱개 설명을 길이 안 보고 다 뺀다 (「한 점 [x, y]」 가 사라진다)',
+    'packages/server/src/서버.ts',
+    "  if (낱개인가 && typeof s.description === 'string' && s.description.length < 낱개설명최소) delete 낸것['description'];",
+    "  if (낱개인가 && typeof s.description === 'string') delete 낸것['description'];",
+    'packages/server/test/목록다듬기.test.ts',
   ],
   // ── 2026-09-27 전면 검토 — 조용한 손실·거짓 성공 ──
   [
@@ -832,8 +890,8 @@ const 고장들 = [
   [
     '저장 답에 ids_stale 을 안 싣는다 (말로만 적으면 기계가 못 읽는다)',
     'packages/server/src/도구.ts',
-    '        { ok: true, path: 낼곳, bytes: 바이트.length, ids_stale: 밀렸다, ...(지운줄 > 0 ? { lineseg_cleared: 지운줄 } : {}) },',
-    '        { ok: true, path: 낼곳, bytes: 바이트.length, ...(지운줄 > 0 ? { lineseg_cleared: 지운줄 } : {}) },',
+    '          ok: true, path: 낼곳, bytes: 바이트.length, ids_stale: 밀렸다,',
+    '          ok: true, path: 낼곳, bytes: 바이트.length,',
     'packages/server',
   ],
   [
@@ -1641,8 +1699,8 @@ const 고장들 = [
   [
     'get_content 가 id 없이 부르면 빈 글을 낸다 (전체 흐름을 못 읽는다)',
     'packages/server/src/도구.ts',
-    "          .join('\\n');",
-    "          .join('') && '';",
+    '        const 온글 = 문서글(것.it.d);',
+    "        const 온글 = 문서글(것.it.d) && '';",
     'packages/server',
   ],
   [

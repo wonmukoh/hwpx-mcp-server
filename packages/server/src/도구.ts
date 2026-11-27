@@ -41,6 +41,7 @@ import { HWP바꿔열기, type 바꿔연것 } from './hwp열기.js';
 import { 한글로바꾸기, 한글있나, 보안창어떻게 } from './한글변환.js';
 import { 겉봉보기 } from '@hwpx/container';
 import { 문서글 } from './표글.js';
+import { 문서검산 } from './검산.js';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
 function 파일표(p: string): string {
@@ -732,8 +733,11 @@ export const 도구들: 도구[] = [
       것.it.안저장 = false;
       const 밀렸다 = 것.it.구조바꿈 === true;
       const 지운줄 = 것.it.d.지운넘친줄정보;
+      // **저장은 결재로 가는 길목이다** — 요일·셈이 틀린 채 나가기 전에 알린다 (걸린 것이 있을 때만 붙는다)
+      const 검산 = 문서검산(것.it.d, 칸줄글);
       return 잘됨(
         `${path.basename(낼곳)} 로 저장했다 (${바이트.length.toLocaleString()}바이트)`
+        + (검산.length ? `\n\n검산 — 저장은 했다. 고칠 것이 맞는지 보라:\n${검산.map((c) => `  ${c}`).join('\n')}` : '')
         + (밀렸다
           ? [
             '',
@@ -751,7 +755,11 @@ export const 도구들: 도구[] = [
             '글·서식은 그대로이고, 한글이 열 때 줄을 다시 잰다.',
           ].join('\n')
           : ''),
-        { ok: true, path: 낼곳, bytes: 바이트.length, ids_stale: 밀렸다, ...(지운줄 > 0 ? { lineseg_cleared: 지운줄 } : {}) },
+        {
+          ok: true, path: 낼곳, bytes: 바이트.length, ids_stale: 밀렸다,
+          ...(지운줄 > 0 ? { lineseg_cleared: 지운줄 } : {}),
+          ...(검산.length ? { checks: 검산 } : {}),
+        },
       );
     }),
   },
@@ -1045,9 +1053,12 @@ export const 도구들: 도구[] = [
         // **번호·글머리표는 글이 아니다** — 한글이 그려 준다. text 에 섞으면 find·set_text 에
         // 그대로 넣어 못 찾거나 두 번 붙는다. 대신 있다는 것만은 꼭 말한다.
         const 번호수 = 것.it.d.번호표지들().size;
+        const 검산 = 문서검산(것.it.d, 칸줄글);
         return 잘됨(`문서 전체 글 (${온글.length}자)${덧 ? ` — ${덧}` : ''}`
-          + (번호수 ? ` · 자동 번호·글머리표가 붙는 문단 ${번호수}개 (글에는 안 든다 — get_outline 의 numbering)` : ''), {
+          + (번호수 ? ` · 자동 번호·글머리표가 붙는 문단 ${번호수}개 (글에는 안 든다 — get_outline 의 numbering)` : '')
+          + (검산.length ? `\n검산:\n${검산.map((c) => `  ${c}`).join('\n')}` : ''), {
           ok: true, id: 인자.doc_id, kind: 'document', text: 온글,
+          ...(검산.length ? { checks: 검산 } : {}),
           ...(번호수 ? { numbered_paragraphs: 번호수 } : {}),
           notes: 주들.map((n) => ({
             kind: n.갈래 === '각주' ? 'footnote' : 'endnote', number: n.번호, text: n.글,

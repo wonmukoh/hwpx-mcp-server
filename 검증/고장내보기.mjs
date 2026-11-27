@@ -368,9 +368,67 @@ const 고장들 = [
   [
     '표가 든 문단도 지운다 (표가 통째로 날아간다)',
     'packages/doc/src/문서.ts',
-    '    if (안것.length > 0) {',
+    // 0.10.1 에서 그림만은 force 로 지우게 되어 「안것」 이 그림들·나머지로 갈렸다
+    '    if (나머지.length > 0) {',
     '    if (false) {',
     'packages/doc',
+  ],
+  // ── 2026-11-26 고장 3건 (0.10.1) — 그림 문단·링크 풀기·링크 겹침 ──
+  [
+    '그림 든 문단을 force 없이도 지운다 (그림이 말없이 사라진다)',
+    'packages/doc/src/문서.ts',
+    '    if (그림들.length > 0 && 비어야만) {',
+    '    if (false) {',
+    'packages/server/test/고장셋.test.ts',
+  ],
+  [
+    '그림 문단을 지우고 그림 파일을 안 치운다 (안 보이는 그림이 파일에 남는다)',
+    'packages/doc/src/문서.ts',
+    '    const 치운그림 = this.안쓰는그림치우기(그림항목들);',
+    '    const 치운그림 = 0;',
+    'packages/server/test/고장셋.test.ts',
+  ],
+  [
+    '다른 데서 쓰는 그림 파일도 치운다 (남은 그림이 깨진다)',
+    'packages/doc/src/문서.ts',
+    '      if (구역에서) continue;',
+    '      void 구역에서;',
+    'packages/server/test/고장셋.test.ts',
+  ],
+  [
+    'url: "none" 이 「none」 으로 가는 링크를 건다 (풀라는데 하나 더 건다)',
+    'packages/doc/src/본문.ts',
+    "    if (주소.trim().toLowerCase() === 'none') return this.링크풀기(찾을글);",
+    '',
+    'packages/server/test/고장셋.test.ts',
+  ],
+  [
+    '더 넓은 링크 안에 겹쳐 건다 (시작 표시가 안쪽으로 쌓인다)',
+    'packages/doc/src/본문.ts',
+    '      if (링크 && 링크.글 !== 찾을글) {',
+    '      if (false) {',
+    'packages/server/test/고장셋.test.ts',
+  ],
+  [
+    '같은 어구의 링크에 주소를 안 바꾸고 또 건다 (링크가 두 겹이 된다)',
+    'packages/doc/src/본문.ts',
+    '      if (이미) {',
+    '      if (false) {',
+    'packages/server/test/고장셋.test.ts',
+  ],
+  [
+    '지킴이가 기다리라는데도 한글을 끈다 (사용자가 누를 틈이 없다)',
+    'packages/server/src/한글변환.ts',
+    "      if ($env:HWPX_WATCH_MODE -ne 'wait') { foreach",
+    '      if ($true) { foreach',
+    'packages/server/test/보안창.test.ts',
+  ],
+  [
+    '쪽 그림 크기가 달라도 안 알린다 (388×18 흰 띠를 됐다고 한다)',
+    'packages/server/src/도구.ts',
+    '    if ((가깝나(pw, w) && 가깝나(ph, h)) || (가깝나(pw, h) && 가깝나(ph, w))) return;',
+    '    return;',
+    'packages/server/test/내보내기.test.ts',
   ],
   // ── 2026-09-27 전면 검토 — 조용한 손실·거짓 성공 ──
   [

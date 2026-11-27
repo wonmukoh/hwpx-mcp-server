@@ -42,6 +42,7 @@ import { 한글로바꾸기, 한글있나, 보안창어떻게 } from './한글�
 import { 겉봉보기 } from '@hwpx/container';
 import { 문서글 } from './표글.js';
 import { 문서검산 } from './검산.js';
+import { 채울칸 } from './채우기.js';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
 function 파일표(p: string): string {
@@ -348,7 +349,7 @@ const 블록스키마: 스키마 = 묶음('블록 하나', {
  */
 const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
   op: 고름('무엇을 할까',
-    ['set_text', 'replace', 'set_style', 'insert_row', 'delete_row',
+    ['set_text', 'replace', 'fill', 'set_style', 'insert_row', 'delete_row',
       'insert_col', 'delete_col', 'merge_cells', 'split_cell', 'set_table',
       'split_table', 'join_tables', 'insert_image',
       'delete_paragraph', 'delete_table', 'set_page',
@@ -356,12 +357,12 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
       'insert_note', 'insert_memo', 'insert_equation',
       'set_columns', 'set_outline', 'set_master_page']),
   id: 글자(
-    '가리킬 것의 ID. find·get_outline 이 준 값 (p_… tbl_… cell_…). '
-    + 'set_page·set_columns·set_master_page 는 id 를 안 받고 **모든 구역**에 준다',
+    '가리킬 것의 ID (p_… tbl_… cell_…). '
+    + 'set_page·set_columns·set_master_page 는 id 없이 **모든 구역**에 준다. fill 은 안 줘도 된다 (주면 그 표 안에서만)',
   ),
   text: 글자(
     // 0.10.0 에서 596자 → 줄임. 규칙(글자 그대로·표시 안 풂·빈칸 글자·칸 나눠 넣기)은 다 남겼다.
-    'set_text 의 새 글 · insert_note 주석 글 · insert_memo 메모 글 · insert_equation 수식 '
+    'set_text·fill 의 새 글 · insert_note 주석 글 · insert_memo 메모 글 · insert_equation 수식 '
     + '스크립트 · set_master_page 바탕쪽 글. set_text 는 **글자 그대로** 넣는다 — `**굵게**` `[[강조]]` 는 '
     + '안 풀리고 별표째 찍힌다 (compose 에서만 푼다). '
     + '`\\n` 줄 나눔(Shift+Enter), `\\t` 탭, U+3000 전각 빈칸, U+00A0 묶음 빈칸 — '
@@ -372,8 +373,8 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
     + '그 문단만 고친다',
   ),
   find: 글자(
-    'replace 로 찾을 글 (빈칸 종류는 안 가리고 개수는 가린다. 탭·줄 나눔은 제 글자로) · set_link·insert_memo 가 걸 어구(**꼭**) · '
-    + 'insert_note·insert_equation 이 붙을 어구(안 주면 문단 끝)',
+    'replace 로 찾을 글 (빈칸 종류는 안 가리고 개수는 가린다. 탭·줄 나눔은 제 글자로) · fill 의 라벨 (값 칸 옆 칸의 글) · '
+    + 'set_link·insert_memo 가 걸 어구(**꼭**) · insert_note·insert_equation 이 붙을 어구(안 주면 문단 끝)',
   ),
   replace: 글자('replace 로 바꿀 글'),
   limit: 범위(정수('replace 로 어구를 몇 개까지 바꿀까 (나온 어구 하나가 하나). 안 주면 다'), 1),
@@ -963,7 +964,9 @@ export const 도구들: 도구[] = [
     name: 'get_content',
     description:
       '요소 하나의 글을 본다 — 표면 칸별 값과 합침, 칸이면 문단별 ID 까지 (서식은 get_styles). '
-      + '**고치기 전에 무엇이 들었는지 확인할 때** 쓴다. id 를 안 주면 **문서 전체 글**을 낸다.',
+      + '**고치기 전에 무엇이 들었는지 확인할 때** 쓴다. id 를 안 주면 **문서 전체 글** — '
+      + '표는 `[표ID 줄×칸]` 다음에 `줄번호|칸|칸` 으로 낸다 (`<`·`^` 는 합친 자리, `>cell_…` 은 아래 `[cell_…]` 에 푼 칸). '
+      + '칸 ID 는 cell_표_줄_칸 (표 ID 에서 tbl_ 를 뗀다, 0부터).',
     inputSchema: 내용스키마,
     outputSchema: 묶음('요소 내용', {
       ok: 참거짓('됐나'),
@@ -1539,6 +1542,7 @@ export const 도구들: 도구[] = [
       // 글상자 빈 줄·칸 ID 가 자리값·멈춘 데서 잇기)은 하나도 안 뺐다. 겹치는 말만 걷었다.
       '**열어 놓은 문서를 고친다** — 양식을 채울 때 쓴다. '
       + '`find`·`get_outline` 이 준 ID(`p_…` `tbl_…` `cell_…`)로 가리킨다. '
+      + '`fill` 은 ID 없이 **라벨(find) 옆 빈 칸**에 text 를 넣는다 (라벨이 여러 곳이면 후보 칸을 준다). '
       + '**여러 개를 한 번에 준다** — 한 칸씩 여러 번 부르면 그 사이에 줄이 밀린다. '
       + '`set_text` 는 옛 글과 견줘 **바뀐 곳만 간다** — 링크·메모·각주 자리와 '
       + '문장 가운데 굵은 낱말이 남는다. 통째로 딴 글을 주면 여러 서식이 첫 서식으로 합쳐진다. '
@@ -1558,7 +1562,7 @@ export const 도구들: 도구[] = [
       done: 정수('해낸 것 수'),
       results: 목록('하나씩', 묶음('결과', {
         op: 글자('무엇을 했나'),
-        id: 글자('무엇을'),
+        id: 글자('무엇을 (fill 은 넣은 칸)'),
         changed: 정수('몇 개가 바뀌었나'),
         note: 글자('알아 둘 것 — 고치긴 했는데 보이는 모양이 기대와 다를 때 (예: 번호가 두 번 붙는다)'),
         pictures_removed: 정수('delete_paragraph 가 같이 지운 그림 수'),
@@ -1731,7 +1735,7 @@ function 조판값검사(블록들: Record<string, unknown>[], 강조색?: strin
 
 /** 고침 하나의 꼴 */
 interface 고침 {
-  op: 'set_text' | 'replace' | 'set_style' | 'insert_row' | 'delete_row'
+  op: 'set_text' | 'replace' | 'fill' | 'set_style' | 'insert_row' | 'delete_row'
   | 'delete_paragraph' | 'delete_table' | 'set_page'
   | 'set_link' | 'set_bookmark'
   | 'insert_note' | 'insert_memo' | 'insert_equation'
@@ -1782,6 +1786,21 @@ function 고침하나(d: 문서, e: 고침): 결과<number | { 수: number; 말?
         });
       }
       return 됨(r.value.바뀐수);
+    }
+
+    // 라벨로 채운다 (`채우기.ts`) — 값 칸의 ID 를 모델이 셈하지 않는다. 넣을 칸이 한 곳으로 정해질 때만 넣는다.
+    case 'fill': {
+      if (!e.find) return 안됨('fill 에 find 가 없다', '값 칸 옆 칸에 적힌 글(「성명」 「연락처」)을 find 에 줘라.');
+      if (e.text === undefined) return 안됨('fill 에 text 가 없다', '넣을 값을 적어라.');
+      if (e.id !== undefined && !e.id.startsWith('tbl_')) {
+        return 안됨(`fill 의 id 는 표 ID 다 (${e.id})`, '표를 좁히려면 tbl_… 를 주고, 칸을 바로 짚을 것이면 set_text 를 써라.');
+      }
+      const 곳 = 채울칸(d, e.find, 칸줄글, e.id);
+      if (!곳.ok) return 곳;
+      const r = d.칸글바꾸기(곳.value.넣을칸, e.text);
+      if (!r.ok) return r;
+      // 답의 id 가 **넣은 칸**이다 (부를 때 id 를 안 줬으니 빈 글이 될 자리다) — 같은 말을 두 번 싣지 않는다
+      return 됨({ 수: r.value.바뀐수, 덧: { id: 곳.value.넣을칸 }, 말: `${곳.value.라벨칸} 의 ${곳.value.어디}` });
     }
 
     case 'replace': {

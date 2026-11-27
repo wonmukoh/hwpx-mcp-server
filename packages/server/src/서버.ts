@@ -109,6 +109,29 @@ function 맨위설명빼기(s: 도구['inputSchema']): 도구['inputSchema'] {
   return 나머지;
 }
 
+/** 이보다 짧은 낱개 설명은 목록에 안 낸다 — 「칸 글」 「한 줄」 「항목」 「블록 하나」 */
+export const 낱개설명최소 = 9;
+
+/**
+ * 목록에 낼 때 **말이 안 되는 군더더기**를 걷는다 (0.11.0). 소스·린터·인자 검사는 원래 스키마를 본다.
+ *
+ *   - 배열 낱개(`items`)의 짧은 설명 — 바로 위 배열 설명이 이미 무엇인지 말한다 (「table 의 줄들」 밑의 「한 줄」).
+ *     뜻이 실린 긴 설명(「한 점 [x, y]」)은 남긴다.
+ *   - 빈 `required: []` — 없는 것과 뜻이 같다.
+ *
+ * `fill` 과 표 표기 설명을 넣으면서 목록이 0.10.1 보다 커지지 않게 하려고 걷었다.
+ */
+export function 군더더기빼기(s: 도구['inputSchema'], 낱개인가 = false): 도구['inputSchema'] {
+  const 낸것 = { ...s } as Record<string, unknown>;
+  if (낱개인가 && typeof s.description === 'string' && s.description.length < 낱개설명최소) delete 낸것['description'];
+  if (Array.isArray(s.required) && s.required.length === 0) delete 낸것['required'];
+  if (s.properties) {
+    낸것['properties'] = Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, 군더더기빼기(v)]));
+  }
+  if (s.items) 낸것['items'] = 군더더기빼기(s.items, true);
+  return 낸것 as unknown as 도구['inputSchema'];
+}
+
 /** 도구를 **늘 같은 순서로.** 순서가 흔들리면 클라이언트 캐시가 계속 깨진다 */
 export function 차림표(목록: 도구[] = 도구들) {
   return [...목록]
@@ -116,8 +139,8 @@ export function 차림표(목록: 도구[] = 도구들) {
     .map((t) => ({
       name: t.name,
       description: t.description,
-      inputSchema: 맨위설명빼기(t.inputSchema),
-      ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
+      inputSchema: 군더더기빼기(맨위설명빼기(t.inputSchema)),
+      ...(t.outputSchema ? { outputSchema: 군더더기빼기(t.outputSchema) } : {}),
       ...(t.annotations ? { annotations: t.annotations } : {}),
     }));
 }

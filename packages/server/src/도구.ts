@@ -41,7 +41,8 @@ import { HWP바꿔열기, type 바꿔연것 } from './hwp열기.js';
 import { 한글로바꾸기, 한글있나, 보안창어떻게 } from './한글변환.js';
 import { 겉봉보기 } from '@hwpx/container';
 import { 문서글 } from './표글.js';
-import { 문서검산 } from './검산.js';
+import { 문서검산, 곱합검산 } from './검산.js';
+import { 검토 as 표기검토, type 조각 as 검토조각, type 검토표, type 지적 as 표기지적 } from './표기검토.js';
 import { 채울칸 } from './채우기.js';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
@@ -199,6 +200,8 @@ const 내용스키마 = 묶음('요소 하나의 내용을 본다 (id 를 안 �
   // **id 는 안 줘도 된다.** 안 주면 문서를 처음부터 끝까지 글로 낸다.
   // 고치기 전에 「전체 흐름을 먼저 읽는다」 를 하려면 이 길이 있어야 한다.
   id: 글자('요소 ID. 안 주면 문서 전체 글. get_outline 이나 find 가 준 값 (p_3f2a, tbl_9c1, cell_9c1_0_2)'),
+  // **표기 검토는 도구를 늘리지 않고 여기 둔다** (Draftsmith 해체, 2026-11-28). 글 대신 지적 목록을 준다.
+  review: 참거짓('켜면 글 대신 공문서 표기 검토(요일·날짜·시각·금액·항목 기호·합계…). id 없이'),
 }, ['doc_id']);
 
 const 찾기스키마 = 묶음('글이나 종류로 요소를 찾는다', {
@@ -964,7 +967,7 @@ export const 도구들: 도구[] = [
     name: 'get_content',
     description:
       '요소 하나의 글을 본다 — 표면 칸별 값과 합침, 칸이면 문단별 ID 까지 (서식은 get_styles). '
-      + '**고치기 전에 무엇이 들었는지 확인할 때** 쓴다. id 를 안 주면 **문서 전체 글** — '
+      + '고치기 전에 무엇이 들었는지 볼 때 쓴다. id 를 안 주면 문서 전체 글 — '
       + '표는 `[표ID 줄×칸]` 다음에 `줄번호|칸|칸` 으로 낸다 (`<`·`^` 는 합친 자리, `>cell_…` 은 아래 `[cell_…]` 에 푼 칸). '
       + '칸 ID 는 cell_표_줄_칸 (표 ID 에서 tbl_ 를 뗀다, 0부터).',
     inputSchema: 내용스키마,
@@ -1025,11 +1028,53 @@ export const 도구들: 도구[] = [
       numbered_paragraphs: 정수(
         '문서일 때 — 저절로 번호·글머리표가 붙는 문단 수 (text 에 안 든다. 어느 문단인지는 get_outline 의 numbering)',
       ),
+      findings: 목록('review 일 때 — 짚은 곳 (틀림 → 확인 → 다듬기 차례)', 묶음('지적 하나', {
+        id: 글자('문단·칸 ID. edit 에 그대로 쓴다'),
+        where: 글자('사람이 찾을 자리 (본문 · 글상자 · 「2번째 표 3행 2열」)'),
+        rule: 글자('규칙 이름 (요일 · 날짜 모양 · 시각 · 금액 · 끝 표시 · 표기 · 띄어쓰기 · 개인정보 · 붙임 · 계산식 · 항목 기호 · 항목 차례 · 합계 · 셈)'),
+        severity: 고름('틀림: 규정 위반 · 확인: 사람이 볼 것 · 다듬기: 권하는 표기', ['틀림', '확인', '다듬기']),
+        found: 글자('걸린 글'),
+        why: 글자('왜'),
+        fix: 글자('이렇게 고치면 된다 (있을 때)'),
+      }, ['rule', 'severity', 'found', 'why'])),
+      counts: 묶음('review 일 때 — 정도별 수', { 틀림: 정수('틀림'), 확인: 정수('확인'), 다듬기: 정수('다듬기') }),
+      seen: 정수('review 일 때 — 본 문단·칸 수'),
     }, ['ok', 'id', 'kind']),
     annotations: { title: '요소 내용 보기', readOnlyHint: true, idempotentHint: true },
-    처리: 검사하고<{ doc_id: string; id?: string }>(내용스키마, (인자, 방) => {
+    처리: 검사하고<{ doc_id: string; id?: string; review?: boolean }>(내용스키마, (인자, 방) => {
       const 것 = 문서꺼내기(방, 인자.doc_id);
       if (!것.ok) return 것.결과;
+
+      if (인자.review) {
+        if (인자.id !== undefined) {
+          return 못함('review 는 문서 전체만 본다', 'id 를 빼고 다시 불러라 — 학년도·항목 차례는 문서 전체를 봐야 셈할 수 있다.');
+        }
+        const { 조각들, 표들 } = 표기검토모으기(것.it.d);
+        const 지적들 = 표기검토(조각들, 표들);
+        // 검산의 곱·합(산출근거)은 표기 검토에 없던 것이라 더한다. 요일·표 합계는 검토 쪽 것을 쓴다 (`표기검토.ts` 머리말)
+        for (const c of 조각들) {
+          if (!c.text.includes('=')) continue;
+          for (const t of 곱합검산(c.text)) {
+            지적들.push({ id: c.id, ...(c.어디 ? { 어디: c.어디 } : {}), 규칙: '셈', 정도: '틀림', 무엇: t.글, 왜: `${t.말}.` });
+          }
+        }
+        const 순서 = { 틀림: 0, 확인: 1, 다듬기: 2 } as const;
+        지적들.sort((a, b) => 순서[a.정도] - 순서[b.정도]);
+        const 셈 = { 틀림: 0, 확인: 0, 다듬기: 0 };
+        for (const x of 지적들) 셈[x.정도] += 1;
+        const 줄 = (x: 표기지적) => `  [${x.정도}] ${x.id ?? ''}${x.어디 ? ` (${x.어디})` : ''} ${x.규칙}: 「${x.무엇}」 ${x.왜}${x.이렇게 ? ` → ${x.이렇게}` : ''}`;
+        return 잘됨(
+          `표기 검토 — 문단·칸 ${조각들.length}개를 봤다. 틀림 ${셈.틀림} · 확인 ${셈.확인} · 다듬기 ${셈.다듬기}`
+          + (지적들.length ? `\n${지적들.map(줄).join('\n')}\n고칠지는 사람이 정한다. 고치려면 edit 로 그 id 의 글을 바꿔라.` : ' — 걸린 것이 없다.'),
+          {
+            ok: true, id: 인자.doc_id, kind: 'review', seen: 조각들.length, counts: 셈,
+            findings: 지적들.map((x) => ({
+              ...(x.id ? { id: x.id } : {}), ...(x.어디 ? { where: x.어디 } : {}),
+              rule: x.규칙, severity: x.정도, found: x.무엇, why: x.왜, ...(x.이렇게 ? { fix: x.이렇게 } : {}),
+            })),
+          },
+        );
+      }
 
       // id 가 없다 = 문서를 통째로 읽겠다는 뜻.
       if (인자.id === undefined) {
@@ -2548,6 +2593,60 @@ function 칸줄글(el: unknown): string {
   return childrenNamed(목록, 'hp:p')
     .map((p) => childrenNamed(p, 'hp:run').map((r) => 런글읽기(r)).join(''))
     .join('\n');
+}
+
+/**
+ * **표기 검토에 넘길 조각·표를 문서에서 모은다** (`get_content` 의 `review`).
+ *
+ * Draftsmith 는 뼈대(`get_outline`)를 받아 조각마다 `get_content` 를 불렀다 — 0번 구역만, 그리고 뼈대가 잘리면 뒤를 못 봤다.
+ * 여기서는 문서 모델을 바로 훑어 **모든 구역**을 다 본다.
+ *
+ *     문단     본문·글상자 안 문단 (각주·메모는 뺀다, 표가 든 문단은 표로 본다) — 차례대로, 자동 번호와 함께
+ *     칸       표 칸(안에 든 표까지)의 제 문단 글. 항목 기호·차례는 안 본다 (칸마다 따로 번호를 매기는 일이 흔하다)
+ *     표       합계 검산용 — 덮인 자리는 covered_by 로
+ */
+function 표기검토모으기(d: 문서): { 조각들: 검토조각[]; 표들: 검토표[] } {
+  const 조각들: 검토조각[] = [];
+  const 칸조각: 검토조각[] = [];
+  const 표들: 검토표[] = [];
+  const 표지 = d.번호표지들();
+  let 표차례 = 0;
+  for (const s of d.구역들) {
+    for (const p of s.모든문단들) {
+      if (곁글인가(p.el) || closestNamed(p.el, 'hp:tc')) continue;
+      const 표든 = childrenNamed(p.el, 'hp:run').some((r) => childrenNamed(r, 'hp:tbl').length > 0);
+      if (표든 || !p.글.trim()) continue;   // 빈 문단은 볼 것이 없다 (Draftsmith 도 건너뛰었다)
+      const 번호 = 표지.get(p.el);
+      조각들.push({
+        id: d.이름표.아이디(p.el), 어디: closestNamed(p.el, 'hp:drawText') ? '글상자' : '본문',
+        종류: 'paragraph', text: p.글, ...(번호 ? { numbering: 번호 } : {}),
+      });
+    }
+    for (const 표el of s.표들) {
+      if (closestNamed(표el, 'hp:footNote') || closestNamed(표el, 'hp:endNote')) continue;
+      표차례 += 1;
+      const t = new 표(표el);
+      const 표ID = d.이름표.아이디(표el);
+      const 이름 = `${표차례}번째 표`;
+      const cells: 검토표['cells'] = [];
+      for (let y = 0; y < t.줄수; y++) {
+        for (let x = 0; x < t.칸수; x++) {
+          const id = d.셀아이디(표ID, y, x);
+          const 시작 = t.시작셀(y, x);
+          if (!시작) {
+            const a = t.셀(y, x)?.자리;
+            cells.push({ id, text: '', row: y, col: x, ...(a ? { covered_by: d.셀아이디(표ID, a.row, a.col) } : {}) });
+            continue;
+          }
+          const 글 = 칸줄글(시작.el);
+          cells.push({ id, text: 글, row: y, col: x });
+          if (글.trim()) 칸조각.push({ id, 어디: `${이름} ${y + 1}행 ${x + 1}열`, 종류: 'cell', text: 글 });
+        }
+      }
+      표들.push({ 어디: 이름, rows: t.줄수, cols: t.칸수, cells });
+    }
+  }
+  return { 조각들: [...조각들, ...칸조각], 표들 };
 }
 
 // ── 한글로 내보내기 (save_document 의 format: hwp·pdf·png) ─────────────────────

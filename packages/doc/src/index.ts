@@ -6,3 +6,4 @@ export * from './본문.js';
 export * from './그림.js';
 export * from './문서.js';
 export * from './번호.js';
+export * from './누름틀.js';

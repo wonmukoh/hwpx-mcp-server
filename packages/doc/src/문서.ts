@@ -29,6 +29,7 @@ import { 머리글, type 글자모양패치, type 문단모양패치 } from './�
 import { 구역, 문단, 곁글인가, 고친곳들, 넘친줄정보지우기 } from './본문.js';
 import { 번호매기기 } from './번호.js';
 import { 표, 셀, 든것보기, 든것말 } from './표.js';
+import { 누름틀찾기, 누름틀쓰기, type 누름틀 } from './누름틀.js';
 
 export interface 연산기록 {
   무엇: string;
@@ -583,6 +584,27 @@ export class 문서 {
       때: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
       ...서식,
     }));
+  }
+
+  /** 문서 전체의 누름틀 (`누름틀.ts`). 든 문단의 ID 를 같이 준다 */
+  get 누름틀들(): (누름틀 & { 문단ID: string })[] {
+    return 누름틀찾기(this.구역들.map((s) => s.root)).map((f) => ({ ...f, 문단ID: this.이름표.아이디(f.문단) }));
+  }
+
+  /**
+   * **이름으로 누름틀을 채운다.** 같은 이름이 여럿이면 다 채운다 — 한글에서도 같은 이름의 누름틀은
+   * 같은 값을 받는 자리다(이름 칸을 두 쪽에 둔 양식). 없으면 거절한다.
+   */
+  누름틀채우기(이름: string, 값: string): 결과<{ 바뀐수: number; 곳: string[] }> {
+    const 들 = this.누름틀들.filter((f) => f.이름 === 이름);
+    if (들.length === 0) return this.남기기('누름틀채우기', 이름, 안됨(`'${이름}' 누름틀이 없다`, ''));
+    let 수 = 0;
+    for (const f of 들) {
+      const r = 누름틀쓰기(f, 값);
+      if (!r.ok) return this.남기기('누름틀채우기', 이름, r);
+      수 += r.value.바뀐수;
+    }
+    return this.남기기('누름틀채우기', 이름, 됨({ 바뀐수: 수, 곳: 들.map((f) => f.문단ID) }));
   }
 
   /** 문서 전체의 메모들 */

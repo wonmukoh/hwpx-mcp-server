@@ -1,0 +1,148 @@
+/**
+ * 웹 판의 보관소 — 올린 파일, 고치는 중인 문서, 내려받을 결과를 둔다.
+ *
+ * Vercel 함수는 요청마다 다른 인스턴스가 받을 수 있어 기억에 둔 것이 다음 요청에 없을 수 있다.
+ * 그래서 문서는 보관소에 두고 부를 때마다 꺼낸다 (`웹방.ts`).
+ *
+ * 두 가지다.
+ *   - `블롭보관소`: Vercel Blob(비공개). 올리기·받기는 **서명한 주소**로 브라우저가 Blob 에 곧장 한다
+ *     — 함수 본문 크기 한도를 안 거친다.
+ *   - `기억보관소`: 기억(시험·로컬). 올리기·받기는 우리 HTTP 길(`/files/…`)이 HMAC 서명을 보고 받는다.
+ *
+ * **모든 것에 수명을 둔다.** 학교 문서에는 학생 이름이 든다. Blob 은 `ttlDays`(1일부터)로 지우고,
+ * 닫은 문서는 바로 지운다.
+ */
+
+import * as crypto from 'node:crypto';
+
+export interface 보관소 {
+  쓰기(열쇠: string, 바이트: Buffer, 갈래?: string): Promise<void>;
+  읽기(열쇠: string): Promise<Buffer | undefined>;
+  지우기(열쇠들: string[]): Promise<void>;
+  /** 이 열쇠에 **바로 PUT** 할 주소 (브라우저·curl). 한도 바이트와 만료(ms) */
+  올릴주소(열쇠: string, 한도: number, 만료: number): Promise<string>;
+  /** 이 열쇠를 받을 주소. 이름은 내려받을 때 보일 파일 이름 */
+  받을주소(열쇠: string, 이름: string, 만료: number): Promise<string>;
+}
+
+/** 열쇠는 우리가 만든 것만 — 바깥 글이 열쇠에 섞이면 남의 자리를 가리킬 수 있다 */
+export function 열쇠검사(열쇠: string): boolean {
+  return /^[a-z]+\/[A-Za-z0-9_-]{8,64}\/[^/\\?#\u0000-\u001f]{1,120}$/.test(열쇠) && !열쇠.includes('..');
+}
+
+/** 추측할 수 없는 값 (URL 에 그대로 쓴다) */
+export function 무작위(바이트 = 18): string {
+  return crypto.randomBytes(바이트).toString('base64url');
+}
+
+// ── 기억 (시험·로컬) ──────────────────────────────────────────────────────
+
+/**
+ * 기억에 둔다. 올리기·받기 주소는 `밑주소/files/<열쇠>?until=…&sig=…` 이고
+ * 우리 HTTP 길이 `서명맞나` 로 확인한다.
+ */
+export class 기억보관소 implements 보관소 {
+  readonly 칸 = new Map<string, { 바이트: Buffer; 갈래?: string }>();
+  constructor(private readonly 밑주소: string, private readonly 비밀: string = 무작위(32)) {}
+
+  async 쓰기(열쇠: string, 바이트: Buffer, 갈래?: string) {
+    this.칸.set(열쇠, { 바이트: Buffer.from(바이트), ...(갈래 ? { 갈래 } : {}) });
+  }
+  async 읽기(열쇠: string) {
+    return this.칸.get(열쇠)?.바이트;
+  }
+  async 지우기(열쇠들: string[]) {
+    for (const k of 열쇠들) this.칸.delete(k);
+  }
+  async 올릴주소(열쇠: string, 한도: number, 만료: number) {
+    return this.주소(열쇠, 'put', 만료, { max: String(한도) });
+  }
+  async 받을주소(열쇠: string, 이름: string, 만료: number) {
+    return this.주소(열쇠, 'get', 만료, { name: 이름 });
+  }
+
+  private 주소(열쇠: string, 일: 'get' | 'put', 만료: number, 덧: Record<string, string>): string {
+    const q = new URLSearchParams({ op: 일, until: String(만료), ...덧 });
+    q.set('sig', this.서명(열쇠, q));
+    return `${this.밑주소}/files/${열쇠}?${q.toString()}`;
+  }
+
+  private 서명(열쇠: string, q: URLSearchParams): string {
+    const 글 = [열쇠, q.get('op'), q.get('until'), q.get('max') ?? '', q.get('name') ?? ''].join('\n');
+    return crypto.createHmac('sha256', this.비밀).update(글).digest('base64url');
+  }
+
+  /** `/files/…` 요청이 우리가 서명한 것인가. 맞으면 일과 한도·이름을 준다 */
+  서명맞나(열쇠: string, q: URLSearchParams, 지금 = Date.now()):
+    { 일: 'get' | 'put'; 한도?: number; 이름?: string } | undefined {
+    const sig = q.get('sig');
+    const 일 = q.get('op');
+    const until = Number(q.get('until'));
+    if (!sig || (일 !== 'get' && 일 !== 'put') || !Number.isFinite(until) || until < 지금) return undefined;
+    const 바른 = this.서명(열쇠, q);
+    const a = Buffer.from(sig), b = Buffer.from(바른);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return undefined;
+    return {
+      일,
+      ...(q.get('max') ? { 한도: Number(q.get('max')) } : {}),
+      ...(q.get('name') ? { 이름: q.get('name')! } : {}),
+    };
+  }
+}
+
+// ── Vercel Blob ───────────────────────────────────────────────────────────
+
+/** 모든 블롭의 수명 (일). Blob 의 ttlDays 는 1 부터다 */
+export const 블롭수명일 = 1;
+
+/**
+ * Vercel Blob(비공개 저장소). 연결은 Vercel 이 넣어 주는 환경 변수(`BLOB_READ_WRITE_TOKEN` 또는 OIDC)로 한다.
+ * `@vercel/blob` 은 웹 판에서만 부른다 — 시험·로컬은 안 읽는다(필요할 때 불러온다).
+ */
+export class 블롭보관소 implements 보관소 {
+  private 모듈?: Promise<typeof import('@vercel/blob')>;
+  private blob() {
+    this.모듈 ??= import('@vercel/blob');
+    return this.모듈;
+  }
+
+  async 쓰기(열쇠: string, 바이트: Buffer, 갈래?: string) {
+    const { put } = await this.blob();
+    await put(열쇠, 바이트, {
+      access: 'private', addRandomSuffix: false, allowOverwrite: true, ttlDays: 블롭수명일,
+      ...(갈래 ? { contentType: 갈래 } : {}),
+    });
+  }
+
+  async 읽기(열쇠: string) {
+    const { get } = await this.blob();
+    const r = await get(열쇠, { access: 'private', useCache: false } as never);
+    if (!r) return undefined;
+    const 몸 = (r as { stream?: ReadableStream<Uint8Array> }).stream;
+    if (!몸) return undefined;
+    return Buffer.from(await new Response(몸).arrayBuffer());
+  }
+
+  async 지우기(열쇠들: string[]) {
+    if (!열쇠들.length) return;
+    const { del } = await this.blob();
+    await del(열쇠들);
+  }
+
+  async 올릴주소(열쇠: string, 한도: number, 만료: number) {
+    const { issueSignedToken, presignUrl } = await this.blob();
+    const 패 = await issueSignedToken({ pathname: 열쇠, operations: ['put'], validUntil: 만료, maximumSizeInBytes: 한도 });
+    const { presignedUrl } = await presignUrl(패, {
+      operation: 'put', pathname: 열쇠, access: 'private', validUntil: 만료, maximumSizeInBytes: 한도,
+      addRandomSuffix: false, allowOverwrite: true, ttlDays: 블롭수명일,
+    } as never);
+    return presignedUrl;
+  }
+
+  async 받을주소(열쇠: string, _이름: string, 만료: number) {
+    const { issueSignedToken, presignUrl } = await this.blob();
+    const 패 = await issueSignedToken({ pathname: 열쇠, operations: ['get'], validUntil: 만료 });
+    const { presignedUrl } = await presignUrl(패, { operation: 'get', pathname: 열쇠, access: 'private', validUntil: 만료 } as never);
+    return presignedUrl;
+  }
+}

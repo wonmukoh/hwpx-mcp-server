@@ -5,15 +5,22 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "bin": { "hwpx-mcp": "./bin/hwpx-mcp.mjs" },
-  "exports": { ".": "./src/index.ts" },
+  "bin": {
+    "hwpx-mcp": "./bin/hwpx-mcp.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "dependencies": {
-    "@hwpx/owpml": "*",
+    "@hwpx/compose": "*",
     "@hwpx/container": "*",
     "@hwpx/doc": "*",
-    "@hwpx/compose": "*",
+    "@hwpx/owpml": "*",
     "@hwpx/render": "*",
-    "@modelcontextprotocol/sdk": "^1.30.0"
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@vercel/blob": "^2.9.0"
   },
-  "scripts": { "build": "tsc -p tsconfig.json" }
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
 }

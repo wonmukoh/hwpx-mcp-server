@@ -225,6 +225,7 @@ describe('웹 판 흐름', () => {
     const h = await 도구('render_html', { doc_id: id });
     expect(h.isError, h.content[0]!.text).toBeFalsy();
     expect(h.structuredContent['html']).toBeUndefined();
+    expect(h.content[0]!.text, '서버 임시 경로가 드러났다').not.toMatch(/munseo-|[\\/]tmp[\\/]|Temp/);
     const 받 = await 따라가기(String(h.structuredContent['download_url']));
     expect(await 받.text()).toContain('미리보기');
   });

@@ -425,7 +425,9 @@ export const 웹도구들: 웹도구[] = [
       return 내용고치기(r, (s) => {
         delete s['path'];
         return { ...s, download_url: 링크.주소, file_name: path.basename(경로), expires_at: 링크.만료 };
-      }, `\n\n받기 링크 (한 시간): ${링크.주소}`);
+      }, `\n\n받기 링크 (한 시간): ${링크.주소}`,
+      // 「/tmp/…/x.html 에 썼다」 — 서버 임시 경로를 드러내지 않는다
+      (글) => 글.replace(/^\S.*? 에 썼다 — /, 'HTML 로 엮었다 — '));
     },
   },
 

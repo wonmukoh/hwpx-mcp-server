@@ -43,7 +43,7 @@ import { 겉봉보기 } from '@hwpx/container';
 import { 문서글 } from './표글.js';
 import { 문서검산, 곱합검산 } from './검산.js';
 import { 검토 as 표기검토, type 조각 as 검토조각, type 검토표, type 지적 as 표기지적 } from './표기검토.js';
-import { 채울칸 } from './채우기.js';
+import { 채울칸, 라벨찾기, 아래칸들, 글속빈자리 } from './채우기.js';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
 function 파일표(p: string): string {
@@ -380,6 +380,7 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
     + 'set_link·insert_memo 가 걸 어구(**꼭**) · insert_note·insert_equation 이 붙을 어구(안 주면 문단 끝)',
   ),
   replace: 글자('replace 로 바꿀 글'),
+  down: 참거짓('fill — text 의 줄(\\n)마다 라벨 아래 빈 칸에 차례로 (명부 한 열). 빈 칸이 모자라면 안 넣는다'),
   limit: 범위(정수('replace 로 어구를 몇 개까지 바꿀까 (나온 어구 하나가 하나). 안 주면 다'), 1),
   bold: 참거짓('set_style — 굵게'),
   italic: 참거짓('set_style — 기울임'),
@@ -1587,7 +1588,7 @@ export const 도구들: 도구[] = [
       // 글상자 빈 줄·칸 ID 가 자리값·멈춘 데서 잇기)은 하나도 안 뺐다. 겹치는 말만 걷었다.
       '**열어 놓은 문서를 고친다** — 양식을 채울 때 쓴다. '
       + '`find`·`get_outline` 이 준 ID(`p_…` `tbl_…` `cell_…`)로 가리킨다. '
-      + '`fill` 은 ID 없이 **라벨(find) 옆 빈 칸**에 text 를 넣는다 (라벨이 여러 곳이면 후보 칸을 준다). '
+      + '`fill` 은 ID 없이 **라벨(find) 옆 빈 칸**에 text 를 넣는다 (라벨이 여러 곳이면 후보 칸을 준다. 라벨 칸이 없으면 글 가운데 「라벨 : ___」 빈자리). '
       + '**여러 개를 한 번에 준다** — 한 칸씩 여러 번 부르면 그 사이에 줄이 밀린다. '
       + '`set_text` 는 옛 글과 견줘 **바뀐 곳만 간다** — 링크·메모·각주 자리와 '
       + '문장 가운데 굵은 낱말이 남는다. 통째로 딴 글을 주면 여러 서식이 첫 서식으로 합쳐진다. '
@@ -1804,6 +1805,7 @@ interface 고침 {
   page_break?: string; repeat_header?: boolean; treat_as_char?: boolean;
   with_id?: string;
   path?: string; width?: number; height?: number;
+  down?: boolean;
 }
 
 /**
@@ -1840,8 +1842,40 @@ function 고침하나(d: 문서, e: 고침): 결과<number | { 수: number; 말?
       if (e.id !== undefined && !e.id.startsWith('tbl_')) {
         return 안됨(`fill 의 id 는 표 ID 다 (${e.id})`, '표를 좁히려면 tbl_… 를 주고, 칸을 바로 짚을 것이면 set_text 를 써라.');
       }
+      // 명부 한 열 — text 의 줄마다 라벨 아래 빈 칸에 차례로. 모자라면 하나도 안 넣는다
+      if (e.down) {
+        const 값들 = e.text.split('\n');
+        const 곳들 = 아래칸들(d, e.find, 칸줄글, 값들.length, e.id);
+        if (!곳들.ok) return 곳들;
+        let 수 = 0;
+        for (const [i, id] of 곳들.value.칸들.entries()) {
+          const r = d.칸글바꾸기(id, 값들[i]!);
+          if (!r.ok) return r;
+          수 += r.value.바뀐수;
+        }
+        const 칸 = 곳들.value.칸들;
+        return 됨({ 수, 덧: { id: 칸[0]! }, 말: `${곳들.value.라벨칸} 아래 ${칸.length}칸 (${칸[0]} ~ ${칸[칸.length - 1]})` });
+      }
       const 곳 = 채울칸(d, e.find, 칸줄글, e.id);
-      if (!곳.ok) return 곳;
+      if (!곳.ok) {
+        // 라벨 칸이 아예 없으면 **글 가운데** 「라벨 : ____」 를 본다 (표가 아닌 양식, 한 줄에 라벨이 늘어선 칸)
+        if (e.id === undefined && 라벨찾기(d, e.find, 칸줄글).맞은.length === 0) {
+          const 글속 = 글속빈자리(d, e.find);
+          if (글속.ok) {
+            const r = 글속.value.p.어구바꾸기(글속.value.찾을, 글속.value.새글(e.text), 1);
+            if (!r.ok) return r;
+            if (r.value.바뀐수 === 0) {
+              return 안됨(
+                `'${e.find}' 뒤 빈자리가 글자 칸 경계를 넘는다 (${글속.value.문단ID})`,
+                'get_content 로 그 문단을 읽고 빈자리만 값으로 고친 글을 set_text 로 되써라.',
+              );
+            }
+            return 됨({ 수: r.value.바뀐수, 덧: { id: 글속.value.문단ID }, 말: `${글속.value.문단ID} 글 가운데 '${e.find}' 뒤 빈자리` });
+          }
+          if (!('없음' in 글속)) return 글속;
+        }
+        return 곳;
+      }
       const r = d.칸글바꾸기(곳.value.넣을칸, e.text);
       if (!r.ok) return r;
       // 답의 id 가 **넣은 칸**이다 (부를 때 id 를 안 줬으니 빈 글이 될 자리다) — 같은 말을 두 번 싣지 않는다

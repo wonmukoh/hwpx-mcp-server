@@ -16,7 +16,7 @@
  * 라벨 → 값으로 서식을 채우는 것은 kordoc(MIT, chrisryugj/kordoc)의 `fill_form` 에서 본 생각이다.
  * 코드는 옮기지 않았다. kordoc 은 같은 라벨의 모든 자리에 넣지만, 우리는 한 곳으로 정해질 때만 넣는다.
  */
-import { 표, type 문서, 됨, 안됨, type 결과 } from '@hwpx/doc';
+import { 표, type 문서, type 문단, 됨, 안됨, type 결과, 셀아이디풀기, 곁글인가 } from '@hwpx/doc';
 import type { ElementNode } from '@hwpx/owpml';
 
 /** 견줄 때의 꼴 — 빈칸(전각 포함)을 다 빼고, 끝의 쌍점을 뗀다. 「성  명 :」 = 「성명」 */
@@ -102,4 +102,88 @@ export function 채울칸(
   }
   const m = 넣을수있는[0]!;
   return 됨({ 넣을칸: m.넣을칸!, 라벨칸: m.라벨칸, 어디: m.어디! });
+}
+
+// ── 명부 한 열 (`fill` 의 `down`) ──────────────────────────────────────────
+
+const 합계말 = new Set(['계', '합계', '총계', '합', '총합계']);
+
+/**
+ * 라벨(머리 칸) **아래** 빈 칸들에 값 여러 개를 차례로 — 명부 표의 「성명」 열을 한 번에 채운다.
+ *
+ * 라벨 아래로 내려가 **처음 빈 칸부터 값 수만큼 이어진 빈 칸**을 준다. 사이에 찬 칸·합친 칸이 끼거나
+ * 「계」 줄에 닿아 모자라면 **하나도 안 넣는다** — 반만 넣고 멈추면 어디까지 넣었는지 헷갈린다.
+ */
+export function 아래칸들(
+  d: 문서, 라벨: string, 칸글: (el: unknown) => string, 개수: number, 표ID?: string,
+): 결과<{ 칸들: string[]; 라벨칸: string }> {
+  if (라벨꼴(라벨) === '') return 안됨('fill 의 find(라벨)가 비었다', '열 머리 칸의 글(「성명」)을 줘라.');
+  const { 맞은 } = 라벨찾기(d, 라벨, 칸글, 표ID);
+  if (맞은.length === 0) return 안됨(`'${라벨}' 만 든 머리 칸을 못 찾았다`, '문서 전체 글에서 표를 보고 머리 칸의 글을 그대로 줘라.');
+  if (맞은.length > 1) {
+    return 안됨(`'${라벨}' 머리 칸이 ${맞은.length}곳이다`, `id 에 표 ID(tbl_…)를 줘 좁혀라: ${맞은.map((m) => m.라벨칸).join(', ')}.`);
+  }
+  const 라벨칸 = 맞은[0]!.라벨칸;
+  const 자리 = 셀아이디풀기(라벨칸)!;
+  const 찾 = d.찾기(자리.표아이디);
+  if (!찾.ok || 찾.value.갈래 !== '표') return 안됨(`${자리.표아이디} 를 못 찾았다`, 'get_outline 으로 표 ID 를 다시 받아라.');
+  const t = 찾.value.표;
+  const 라벨셀 = t.셀(자리.row, 자리.col)!;
+  const 칸들: string[] = [];
+  for (let y = 자리.row + 라벨셀.자리.rowSpan; y < t.줄수 && 칸들.length < 개수; y++) {
+    const 첫 = t.셀(y, 0);
+    if (첫 && 합계말.has(칸글(첫.el).replace(/[\s 　]/g, ''))) break;     // 「계」 줄은 이름 칸이 아니다
+    const c = t.셀(y, 자리.col);
+    const 시작인가 = c !== undefined && c.자리.row === y && c.자리.col === 자리.col;
+    const 빈가 = 시작인가 && 빈값인가(칸글(c!.el));
+    if (빈가) { 칸들.push(d.셀아이디(자리.표아이디, y, 자리.col)); continue; }
+    if (칸들.length > 0) break;                                           // 이어진 빈 칸이 끊겼다
+  }
+  if (칸들.length < 개수) {
+    return 안됨(
+      `${라벨칸} 아래 이어진 빈 칸이 ${칸들.length}개라 값 ${개수}개를 못 넣는다 — 하나도 안 넣었다`,
+      '줄이 모자라면 insert_row 로 늘리고 다시 하라. 사이에 찬 칸이 있으면 값을 나눠 주거나 set_text 로 칸을 짚어라.',
+    );
+  }
+  return 됨({ 칸들, 라벨칸 });
+}
+
+// ── 글 가운데 라벨 (「이름 :          」) ────────────────────────────────────
+
+const 막기 = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * 라벨 칸이 없을 때 — **글 가운데** 「라벨 :」 뒤의 빈자리(빈칸·밑줄 둘 이상, 또는 빈 괄호)를 찾는다.
+ * 문서 전체에서 **한 곳뿐**일 때만 준다. 「성  명 :」 처럼 라벨 글자 사이의 빈칸은 가리지 않는다.
+ */
+export function 글속빈자리(d: 문서, 라벨: string):
+  결과<{ p: 문단; 문단ID: string; 찾을: string; 새글: (값: string) => string }> | { ok: false; 없음: true; 이유: string; 어떻게: string } {
+  const 꼴 = 라벨꼴(라벨);
+  if (꼴 === '') return 안됨('fill 의 find(라벨)가 비었다', '라벨 글을 줘라.');
+  const 라벨식 = [...꼴].map(막기).join('[ \\u3000]*');
+  const 식 = new RegExp(`(?<![가-힣A-Za-z0-9])(${라벨식}[ \\u3000]*[:：]?[ \\u3000]*)([ \\u3000_]{2,}|\\([ \\u3000]{2,}\\))`, 'g');
+  const 걸린: { p: 문단; 앞: string; 빈: string; 뒤있나: boolean }[] = [];
+  for (const s of d.구역들) {
+    for (const p of s.모든문단들) {
+      if (곁글인가(p.el)) continue;
+      const 글 = p.글;
+      for (const m of 글.matchAll(식)) {
+        const 끝 = m.index! + m[0].length;
+        걸린.push({ p, 앞: m[1]!, 빈: m[2]!, 뒤있나: /\S/.test(글.slice(끝, 끝 + 1)) });
+      }
+    }
+  }
+  if (걸린.length === 0) return { ok: false, 없음: true, 이유: `'${라벨}' 뒤 빈자리를 못 찾았다`, 어떻게: '' };
+  if (걸린.length > 1) {
+    return 안됨(
+      `'${라벨}' 뒤 빈자리가 ${걸린.length}곳이다 — 어느 것인지 모른다`,
+      `그 문단을 골라 replace 로 고쳐라: ${걸린.map((x) => d.이름표.아이디(x.p.el)).join(', ')}.`,
+    );
+  }
+  const x = 걸린[0]!;
+  // 빈 괄호면 괄호 안에, 빈칸·밑줄이면 그 자리에. 뒤에 글이 이어지면 한 칸 띄운다
+  const 새글 = (값: string) => x.빈.startsWith('(')
+    ? `${x.앞}( ${값} )`
+    : `${x.앞.replace(/[ 　]+$/, '')} ${값}${x.뒤있나 ? ' ' : ''}`;
+  return 됨({ p: x.p, 문단ID: d.이름표.아이디(x.p.el), 찾을: x.앞 + x.빈, 새글 });
 }

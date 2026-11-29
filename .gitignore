@@ -38,3 +38,8 @@ desktop.ini
 
 # 실행본 — 검증/실행본굽기.mjs 가 굽는다 (npm 없이 도는 한 파일)
 실행본/
+
+# 웹 판 묶음과 Vercel 연결·비밀 (feature/web 의 deploy/web). 비밀은 git 에 넣지 않는다
+deploy/web/api/
+deploy/web/.vercel/
+deploy/web/.env*

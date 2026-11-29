@@ -11,5 +11,14 @@
       "maxDuration": 60,
       "memory": 1024
     }
-  }
+  },
+  "regions": [
+    "icn1"
+  ],
+  "crons": [
+    {
+      "path": "/cron/cleanup",
+      "schedule": "0 * * * *"
+    }
+  ]
 }

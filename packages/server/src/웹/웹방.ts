@@ -29,6 +29,7 @@ import { 인자검사, 탈말 } from '../인자검사.js';
 import { 못함, 잘됨, type 도구결과 } from '../결과내기.js';
 import { 글자, 정수, 참거짓, 목록, 묶음, doc_id, type 스키마 } from '../스키마.js';
 import { type 보관소, 무작위, 열쇠검사, 받기주소 } from './보관소.js';
+import { type 크레딧길, 크레딧보기, 닫혀도되는도구, 쉬는말 } from './크레딧.js';
 
 export interface 웹설정 {
   보관: 보관소;
@@ -36,6 +37,8 @@ export interface 웹설정 {
   밑주소: string;
   /** 받기 링크를 서명할 비밀 — 인스턴스가 달라도 같아야 한다 (vercel.ts 가 환경에서 정한다) */
   비밀: string;
+  /** 기본 제공량을 다 쓰면 쉰다 (`크레딧.ts`). 없으면 늘 연다 */
+  크레딧?: 크레딧길;
   /** 지금 (시험에서 바꾼다) */
   지금?: () => number;
 }
@@ -463,6 +466,14 @@ export async function 웹도구부르기(이름: string, 인자: Record<string, 
   const t = 웹도구들.find((x) => x.name === 이름);
   if (!t) return 못함(`${이름} 이라는 도구가 없다`, `있는 도구: ${웹도구들.map((x) => x.name).join(', ')}`);
   const 받은 = 인자 ?? {};
+  // 기본 제공량을 다 썼으면 쉰다 — 열어 둔 문서를 받아 가고 닫는 것만 둔다 (사용자 「기본제공량 떨어지면 로컬 사용」)
+  if (설정.크레딧 && !닫혀도되는도구.has(이름)) {
+    const 크레딧 = await 크레딧보기(설정.크레딧);
+    if (크레딧.닫힘) {
+      const 말 = 쉬는말(크레딧);
+      return 못함(말.이유, 말.어떻게, { paused: true });
+    }
+  }
   const 탈 = 인자검사(받은, t.inputSchema);
   if (탈.length) return 못함(`인자가 ${탈.length}군데 맞지 않는다`, `아래를 고쳐서 다시 불러라:\n${탈말(탈)}`);
 

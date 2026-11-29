@@ -27,6 +27,13 @@ function 비밀정하기(): string {
 export default {
   async fetch(요청: Request): Promise<Response> {
     const 밑주소 = (process.env['MUNSEO_BASE_URL'] ?? new URL(요청.url).origin).replace(/\/+$/, '');
-    return 웹처리(요청, { 보관, 밑주소, 비밀: 비밀정하기() });
+    return 웹처리(요청, {
+      보관, 밑주소, 비밀: 비밀정하기(),
+      // 기본 제공량을 다 쓰면 쉰다 (크레딧.ts). 토큰은 사용자가 Secret 으로 넣었다 (2026-11-29)
+      크레딧: {
+        ...(process.env['VERCEL_BILLING_TOKEN'] ? { 열쇠: process.env['VERCEL_BILLING_TOKEN'] } : {}),
+        ...(process.env['VERCEL_TEAM_ID'] ? { 팀: process.env['VERCEL_TEAM_ID'] } : {}),
+      },
+    });
   },
 };

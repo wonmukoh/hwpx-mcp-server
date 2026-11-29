@@ -19,6 +19,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { 차림표, 서버판 } from '../서버.js';
 import { 웹도구들, 웹도구부르기, 올리기정보, type 웹설정 } from './웹방.js';
 import { 기억보관소, 열쇠검사, 받기확인 } from './보관소.js';
+import { 크레딧보기 } from './크레딧.js';
 
 export const 웹이름 = 'munseo-nuri';
 export const 웹제목 = '문서누리';
@@ -110,6 +111,17 @@ export async function 웹처리(요청: Request, 설정: 웹설정): Promise<Res
   const 파일 = /^\/files\/(.+)$/.exec(p);
   if (파일 && 설정.보관 instanceof 기억보관소) return 기억파일(요청, 설정.보관, decodeURIComponent(파일[1]!), url.searchParams);
 
+  if (p === '/status') {
+    // 열렸나 쉬나만 낸다 — 남은 돈은 안 낸다 (누구나 볼 수 있는 주소다)
+    const s = 설정.크레딧 ? await 크레딧보기(설정.크레딧) : undefined;
+    return Response.json({
+      name: 웹이름, version: 웹판,
+      open: !(s?.닫힘 ?? false),
+      credit_check: s === undefined ? 'off' : s.확인 ? 'ok' : 'unknown',
+      ...(s?.닫힘 && s.기간끝 ? { reopens_after: s.기간끝 } : {}),
+    }, { headers: { 'cache-control': 'no-store', ...겉머리 } });
+  }
+
   if (p === '/privacy') return new Response(개인정보쪽(설정.밑주소), { headers: 쪽머리 });
   if (p === '/' || p === '/index.html') return new Response(소개쪽(설정.밑주소), { headers: 쪽머리 });
   return new Response('없는 길이다', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
@@ -188,6 +200,8 @@ function 소개쪽(밑: string): string {
 <ul><li>양식 파일(.hwpx, .hwp)을 올려 표 칸 채우기, 글 고치기</li><li>계획서처럼 처음부터 문서 짜기</li><li>날짜·요일·금액 검산과 공문서 표기 검토</li><li>HWPX 파일과 미리보기 HTML 내려받기</li></ul>
 <h2>못 하는 것</h2>
 <ul><li>.hwp·PDF로 내보내기 (받은 HWPX를 한글에서 다른 이름으로 저장)</li><li>.hwp의 그림·도형 옮기기 (글과 표만 옮깁니다)</li></ul>
+<h2>쉬는 때</h2>
+<p>이 서버는 한 달 무료 사용량 안에서만 돕니다. 다 쓰면 다음 달까지 쉬고, 그동안은 PC에 설치하는 로컬 판(hwpx MCP)을 씁니다. 지금 상태: <a href="/status">/status</a></p>
 <p><a href="/privacy">개인정보 처리방침</a> · <a href="https://github.com/wonmukoh/hwpx-mcp-server">소스</a></p>`);
 }
 

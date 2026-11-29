@@ -201,6 +201,37 @@ describe('get_content(전체)·save_document 가 알린다', () => {
     }
   });
 
+  it('**열 방향 「계」도 본다** — 「구분|남|여|계」', async () => {
+    const { 방, doc_id } = await 지은문서([{
+      kind: 'table', headers: ['구분', '남', '여', '계'], rows: [['1학년', '10', '12', '22'], ['2학년', '9', '8', '18']],
+    }]);
+    const 검 = sc(await 도구부르기('get_content', { doc_id }, 방))['checks'] as string[];
+    expect(검).toHaveLength(1);
+    expect(검[0]).toMatch(/^cell_\w+_2_3 「18」 왼쪽 2칸의 합은 17 이다$/);
+  });
+
+  it('**줄·열 합계가 다 있는 표** — 맞으면 조용하고, 총계 칸이 틀리면 한 번만 짚는다', async () => {
+    const 맞음 = await 지은문서([{
+      kind: 'table', headers: ['구분', '남', '여', '계'], rows: [['1학년', '10', '12', '22'], ['2학년', '9', '8', '17'], ['계', '19', '20', '39']],
+    }]);
+    expect('checks' in sc(await 도구부르기('get_content', { doc_id: 맞음.doc_id }, 맞음.방))).toBe(false);
+    const 틀림 = await 지은문서([{
+      kind: 'table', headers: ['구분', '남', '여', '계'], rows: [['1학년', '10', '12', '22'], ['2학년', '9', '8', '17'], ['계', '19', '20', '40']],
+    }]);
+    const 검 = sc(await 도구부르기('get_content', { doc_id: 틀림.doc_id }, 틀림.방))['checks'] as string[];
+    expect(검).toHaveLength(1);
+    expect(검[0]).toMatch(/_3_3 「40」/);
+  });
+
+  it('**「계」를 머리 줄 바로 아래에 둔 표**도 본다 (아래 줄들의 합)', async () => {
+    const { 방, doc_id } = await 지은문서([{
+      kind: 'table', headers: ['항목', '인원'], rows: [['계', '30'], ['1반', '20'], ['2반', '15']],
+    }]);
+    const 검 = sc(await 도구부르기('get_content', { doc_id }, 방))['checks'] as string[];
+    expect(검).toHaveLength(1);
+    expect(검[0]).toMatch(/^cell_\w+_1_1 「30」 아래 2칸의 합은 35 이다$/);
+  });
+
   it('공개 표본(교육부 문서 4편)에서 틀린 경고를 안 낸다 — 걸리면 하나하나 본 것만 남긴다', async () => {
     const 폴더 = path.resolve(__dirname, '../../../자료/표본/공개');
     const 걸린: string[] = [];

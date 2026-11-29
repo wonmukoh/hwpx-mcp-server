@@ -157,42 +157,68 @@ const 합계말 = new Set(['계', '합계', '총계', '합', '총합계', '총�
 const 소계말 = /소계|중계|누계/;
 const 수칸 = /^(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(천원|만원|백만원|억원|원|명|개|회|건|권|대)?$/;
 
+type 칸값 = { 글: string; 홀로: boolean } | undefined;
+
 /**
- * 합계 줄이 **하나뿐이고 표의 마지막 줄이며 소계가 없는** 표에서, 합계 칸의 수가 같은 열 위 줄들의 합과 다른 곳.
- * 합친 칸이 낀 열, 수와 글이 섞인 열은 건너뛴다.
+ * 표의 합계를 셈한다 — **줄 방향과 열 방향 둘 다.**
+ *
+ *   - 줄 방향: 첫 칸이 「계」인 줄이 하나. 그 줄의 수가 같은 열의 다른 줄들의 합과 다른 곳.
+ *   - 열 방향: 첫 칸(머리)이 「계」인 열이 하나 (「구분|남|여|계」). 그 열의 수가 같은 줄의 다른 칸들의 합과 다른 곳.
+ *
+ * 합계 줄(열)은 **표의 맨 끝**이거나, **수가 나오기 전**(머리 줄 바로 다음 — 「계」를 위에 두는 표)이어야 한다.
+ * 합계 아래에 예시 줄·비고 줄이 더 있는 표에서 그 줄까지 더해 「35 인데 합은 70」 이라고 틀리게 말했다
+ * (드라이브 문서 220편에서 하나). 소계가 낀 표, 합친 칸이 낀 줄·열, 수와 글이 섞인 줄·열은 건너뛴다.
  */
 export function 표합계검산(t: 표, 칸글: (el: unknown) => string, 칸ID: (줄: number, 칸: number) => string): { id: string; 글: string; 말: string }[] {
   const 줄수 = t.줄수;
   const 칸수 = t.칸수;
-  const 격자: ({ 글: string; 홀로: boolean } | undefined)[][] = Array.from({ length: 줄수 }, () => new Array(칸수).fill(undefined));
+  const 격자: 칸값[][] = Array.from({ length: 줄수 }, () => new Array<칸값>(칸수).fill(undefined));
   for (const c of t.셀들) {
     const a = c.자리;
     if (a.row < 줄수 && a.col < 칸수) 격자[a.row]![a.col] = { 글: 칸글(c.el).replace(/\s+/g, ''), 홀로: a.rowSpan === 1 && a.colSpan === 1 };
   }
+  if (격자.some((줄) => 줄.some((c) => c !== undefined && 소계말.test(c.글)))) return [];
+  const 뒤집은: 칸값[][] = Array.from({ length: 칸수 }, (_, x) => 격자.map((줄) => 줄[x]));
+  const 탈 = [
+    ...한방향(격자, (y, x) => 칸ID(y, x), ['위', '아래']),
+    ...한방향(뒤집은, (x, y) => 칸ID(y, x), ['왼쪽', '오른쪽']),
+  ];
+  // 두 방향이 만나는 칸(총계)이 둘 다 걸리면 하나만
+  const 본 = new Set<string>();
+  return 탈.filter((x) => !본.has(x.id) && 본.add(x.id));
+}
+
+/** 「줄」 방향 하나. 열 방향은 뒤집은 격자로 부른다 — 말만 「왼쪽·오른쪽」 */
+function 한방향(
+  격자: 칸값[][], 칸ID: (줄: number, 칸: number) => string, [앞말, 뒷말]: [string, string],
+): { id: string; 글: string; 말: string }[] {
+  const 줄수 = 격자.length;
+  const 칸수 = 격자[0]?.length ?? 0;
+  const 첫글 = (y: number) => 격자[y]!.find((c) => c !== undefined && c.글 !== '')?.글 ?? '';
   const 합계줄: number[] = [];
-  for (let y = 0; y < 줄수; y++) {
-    const 글들 = 격자[y]!.map((c) => c?.글 ?? '');
-    if (글들.some((g) => 소계말.test(g))) return [];
-    if (글들.some((g) => 합계말.has(g))) 합계줄.push(y);
-  }
+  for (let y = 0; y < 줄수; y++) if (합계말.has(첫글(y))) 합계줄.push(y);
   if (합계줄.length !== 1) return [];
   const 합줄 = 합계줄[0]!;
-  // **합계 줄이 표의 마지막 줄일 때만.** 합계 아래에 예시 줄·비고 줄이 더 있는 표에서 그 줄까지 더해
-  // 「35 인데 합은 70」 이라고 틀리게 말했다 (드라이브 문서 220편에서 하나).
-  if (합줄 !== 줄수 - 1) return [];
+  const 수있나 = (y: number) => 격자[y]!.some((c, x) => x > 0 && c?.홀로 === true && 수칸.test(c.글));
+  // 맨 끝이면 앞 줄들을, 수가 나오기 전이면 뒤 줄들을 더한다. 그 밖(가운데)은 무엇의 합인지 모른다
+  let 더할: number[];
+  let 말: string;
+  if (합줄 === 줄수 - 1) { 더할 = [...Array(합줄).keys()]; 말 = 앞말; }
+  else if ([...Array(합줄).keys()].every((y) => !수있나(y))) { 더할 = Array.from({ length: 줄수 - 합줄 - 1 }, (_, i) => 합줄 + 1 + i); 말 = 뒷말; }
+  else return [];
+
   const 탈: { id: string; 글: string; 말: string }[] = [];
   for (let x = 0; x < 칸수; x++) {
     const 합칸 = 격자[합줄]![x];
     const 합m = 합칸?.홀로 ? 수칸.exec(합칸.글) : null;
     if (!합m) continue;
     let 합 = 0, 더한수 = 0, 못셈 = false, 수본뒤 = false;
-    for (let y = 0; y < 줄수 && !못셈; y++) {
-      if (y === 합줄) continue;
+    for (const y of 더할) {
       const c = 격자[y]![x];
       if (!c) { 못셈 = true; break; }            // 합친 칸이 덮은 자리 — 무엇의 합인지 모른다
       if (c.글 === '' || c.글 === '-') continue;
       const m = c.홀로 ? 수칸.exec(c.글) : null;
-      if (!m) { if (수본뒤) 못셈 = true; continue; }   // 수가 나온 뒤의 글은 머리 줄이 아니다
+      if (!m) { if (수본뒤) { 못셈 = true; break; } continue; }   // 수가 나온 뒤의 글은 머리 줄이 아니다
       if ((m[3] ?? '') !== (합m[3] ?? '') && m[3] !== undefined && 합m[3] !== undefined) { 못셈 = true; break; }
       수본뒤 = true;
       합 += 값(m[1]!, m[2], m[3]);
@@ -201,7 +227,7 @@ export function 표합계검산(t: 표, 칸글: (el: unknown) => string, 칸ID: 
     if (못셈 || 더한수 < 2) continue;
     const 적힌 = 값(합m[1]!, 합m[2], 합m[3]);
     if (Math.abs(합 - 적힌) < 1e-6) continue;
-    탈.push({ id: 칸ID(합줄, x), 글: 합칸!.글, 말: `위 ${더한수}칸의 합은 ${합.toLocaleString('ko-KR')} 이다` });
+    탈.push({ id: 칸ID(합줄, x), 글: 합칸!.글, 말: `${말} ${더한수}칸의 합은 ${합.toLocaleString('ko-KR')} 이다` });
   }
   return 탈;
 }

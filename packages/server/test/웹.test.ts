@@ -23,7 +23,7 @@ let 설정: 웹설정;
 let 번호 = 0;
 
 beforeEach(() => {
-  설정 = { 보관: new 기억보관소(밑), 밑주소: 밑 };
+  설정 = { 보관: new 기억보관소(밑), 밑주소: 밑, 비밀: '시험 비밀' };
   기억비우기();
 });
 
@@ -201,8 +201,22 @@ describe('웹 판 흐름', () => {
   it('올릴 수 없는 꼴과 서명 없는 받기는 거절한다', async () => {
     const 나쁜 = await 도구('start_upload', { file_name: 'x.exe' });
     expect(나쁜.isError).toBe(true);
-    const r = await 따라가기(`${밑}/files/out/AAAAAAAAAAAA/x.hwpx?op=get&until=99999999999999&sig=틀림`);
+    const r = await 따라가기(`${밑}/download/out/AAAAAAAAAAAA/file.hwpx?until=99999999999999&name=x.hwpx&sig=틀림`);
     expect(r.status).toBe(403);
+  });
+
+  it('받기 링크는 한글 이름을 붙여 주고, 이름을 바꾸거나 시간이 지나면 거절한다', async () => {
+    const id = String((await 도구('create_document', {})).structuredContent['doc_id']);
+    const sv = await 도구('save_document', { doc_id: id, file_name: '가정통신문 초안' });
+    const 링크 = String(sv.structuredContent['download_url']);
+    expect(링크).toMatch(/\/download\/out\/[A-Za-z0-9_-]+\/file\.hwpx\?/);
+    const 받 = await 따라가기(링크);
+    expect(받.status).toBe(200);
+    expect(받.headers.get('content-disposition')).toContain(encodeURIComponent('가정통신문 초안.hwpx'));
+    const 바꾼 = 링크.replace(/name=[^&]+/, `name=${encodeURIComponent('딴이름.hwpx')}`);
+    expect((await 따라가기(바꾼)).status).toBe(403);
+    const 지난 = { ...설정, 지금: () => Date.now() + 2 * 60 * 60 * 1000 };
+    expect((await 웹처리(new Request(링크), 지난)).status).toBe(403);
   });
 
   it('HTML 은 받기 링크로 준다 (답에 싣지 않는다)', async () => {

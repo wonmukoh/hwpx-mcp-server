@@ -7,7 +7,7 @@
 import * as http from 'node:http';
 
 import { 웹처리 } from './http.js';
-import { 기억보관소 } from './보관소.js';
+import { 기억보관소, 무작위 } from './보관소.js';
 import type { 웹설정 } from './웹방.js';
 
 /** node 요청을 웹 표준 Request 로 */
@@ -26,7 +26,7 @@ async function 요청바꾸기(req: http.IncomingMessage, 밑주소: string): Pr
 
 export async function 로컬띄우기(포트 = 8787): Promise<{ 주소: string; 설정: 웹설정; 닫기: () => Promise<void> }> {
   const 밑주소 = `http://127.0.0.1:${포트}`;
-  const 설정: 웹설정 = { 보관: new 기억보관소(밑주소), 밑주소 };
+  const 설정: 웹설정 = { 보관: new 기억보관소(밑주소), 밑주소, 비밀: 무작위(32) };
   const 서버 = http.createServer(async (req, res) => {
     try {
       const r = await 웹처리(await 요청바꾸기(req, 밑주소), 설정);

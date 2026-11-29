@@ -28,12 +28,14 @@ import { 문서방, type 열린문서 } from '../문서방.js';
 import { 인자검사, 탈말 } from '../인자검사.js';
 import { 못함, 잘됨, type 도구결과 } from '../결과내기.js';
 import { 글자, 정수, 참거짓, 목록, 묶음, doc_id, type 스키마 } from '../스키마.js';
-import { type 보관소, 무작위, 열쇠검사 } from './보관소.js';
+import { type 보관소, 무작위, 열쇠검사, 받기주소 } from './보관소.js';
 
 export interface 웹설정 {
   보관: 보관소;
   /** 이 서버의 바깥 주소 (`https://….vercel.app`) — 올리기 페이지 링크에 쓴다 */
   밑주소: string;
+  /** 받기 링크를 서명할 비밀 — 인스턴스가 달라도 같아야 한다 (vercel.ts 가 환경에서 정한다) */
+  비밀: string;
   /** 지금 (시험에서 바꾼다) */
   지금?: () => number;
 }
@@ -224,10 +226,12 @@ async function 올린것꺼내기(판: 일판, upload_id: unknown, 갈래: '문�
 /** 임시 경로에 쓴 결과를 올리고 받기 링크를 준다 */
 async function 링크내기(판: 일판, 경로: string, 이름: string, 갈래: string) {
   const 바이트 = fs.readFileSync(경로);
-  const 열쇠 = `out/${무작위(16)}/${이름다듬기(이름)}`;
+  // 열쇠는 영문만 (보관소.ts 열쇠검사) — 한글 이름은 받기 링크가 붙인다
+  const 끝 = (path.extname(이름).toLowerCase().match(/^\.[a-z]{1,8}$/) ?? [''])[0];
+  const 열쇠 = `out/${무작위(16)}/file${끝}`;
   await 판.설정.보관.쓰기(열쇠, 바이트, 갈래);
   const 만료 = (판.설정.지금?.() ?? Date.now()) + 받기만료밀리초;
-  return { 주소: await 판.설정.보관.받을주소(열쇠, 이름, 만료), 만료: new Date(만료).toISOString(), 크기: 바이트.length };
+  return { 주소: 받기주소(판.설정.밑주소, 판.설정.비밀, 열쇠, 이름, 만료), 만료: new Date(만료).toISOString(), 크기: 바이트.length };
 }
 
 function 고침스키마바꾸기(s: 스키마, 목록이름: string, 무엇: string): 스키마 {

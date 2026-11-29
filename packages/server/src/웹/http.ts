@@ -18,7 +18,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 
 import { 차림표, 서버판 } from '../서버.js';
 import { 웹도구들, 웹도구부르기, 올리기정보, type 웹설정 } from './웹방.js';
-import { 기억보관소, 열쇠검사 } from './보관소.js';
+import { 기억보관소, 열쇠검사, 받기확인 } from './보관소.js';
 
 export const 웹이름 = 'munseo-nuri';
 export const 웹제목 = '문서누리';
@@ -85,6 +85,28 @@ export async function 웹처리(요청: Request, 설정: 웹설정): Promise<Res
     return new Response(올리기쪽(정보), { headers: 쪽머리 });
   }
 
+  const 받기 = /^\/download\/(.+)$/.exec(p);
+  if (받기 && (요청.method === 'GET' || 요청.method === 'HEAD')) {
+    const 열쇠 = decodeURIComponent(받기[1]!);
+    const 허락 = 받기확인(설정.비밀, 열쇠, url.searchParams, 설정.지금?.() ?? Date.now());
+    if (!허락) return new Response(쪽('받기 링크가 닫혔다', '<p>이 링크는 틀렸거나 한 시간이 지나 닫혔습니다. 대화로 돌아가 다시 내보내 달라고 하세요.</p>'), { status: 403, headers: 쪽머리 });
+    const 바이트 = await 설정.보관.읽기(열쇠);
+    if (!바이트) return new Response(쪽('파일이 없다', '<p>파일이 지워졌습니다(하루가 지났거나 문서를 닫았습니다).</p>'), { status: 404, headers: 쪽머리 });
+    const 갈래 = /\.html?$/i.test(허락.이름) ? 'text/html; charset=utf-8' : /\.hwpx$/i.test(허락.이름) ? 'application/hwp+zip' : 'application/octet-stream';
+    // 한글 이름은 RFC 5987 꼴로. 옛 꼴(filename=)에는 영문 대신 이름을 붙인다
+    const 영문 = 허락.이름.replace(/[^A-Za-z0-9._-]/g, '_');
+    return new Response(요청.method === 'HEAD' ? null : new Uint8Array(바이트), {
+      headers: {
+        'content-type': 갈래,
+        'content-length': String(바이트.length),
+        'content-disposition': `attachment; filename="${영문}"; filename*=UTF-8''${encodeURIComponent(허락.이름)}`,
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+        ...겉머리,
+      },
+    });
+  }
+
   const 파일 = /^\/files\/(.+)$/.exec(p);
   if (파일 && 설정.보관 instanceof 기억보관소) return 기억파일(요청, 설정.보관, decodeURIComponent(파일[1]!), url.searchParams);
 
@@ -104,14 +126,6 @@ async function 기억파일(요청: Request, 보관: 기억보관소, 열쇠: st
     if (허락.한도 !== undefined && 바이트.length > 허락.한도) return 글('너무 크다', 413);
     await 보관.쓰기(열쇠, 바이트);
     return 글('올렸다', 200);
-  }
-  if (요청.method === 'GET' && 허락.일 === 'get') {
-    const 바이트 = await 보관.읽기(열쇠);
-    if (!바이트) return 글('없다', 404);
-    const 이름 = 허락.이름 ?? 'file';
-    return new Response(new Uint8Array(바이트), {
-      headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(이름)}`, ...겉머리 },
-    });
   }
   return 글('그 일은 이 서명으로 못 한다', 405);
 }

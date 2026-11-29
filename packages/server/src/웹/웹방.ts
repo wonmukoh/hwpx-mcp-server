@@ -39,6 +39,8 @@ export interface 웹설정 {
   비밀: string;
   /** 기본 제공량을 다 쓰면 쉰다 (`크레딧.ts`). 없으면 늘 연다 */
   크레딧?: 크레딧길;
+  /** `/cron/cleanup` 을 부를 때 볼 비밀 (Vercel 의 CRON_SECRET). 없으면 안 본다 */
+  크론비밀?: string;
   /** 지금 (시험에서 바꾼다) */
   지금?: () => number;
 }
@@ -79,6 +81,8 @@ interface 문서기록 {
   다음번호: number;
   처음탈: string[];
   고쳤나: boolean;
+  /** 이 문서가 낸 결과의 열쇠 (out/…) — 닫으면 같이 지운다 */
+  낸것?: string[];
 }
 
 interface 올린것기록 {
@@ -93,6 +97,8 @@ const 올린열쇠 = (id: string) => ({ 파일: `uploads/${id}/file`, 기록: `u
 
 /** 이 도구가 쓰는 이름 (기록에 없으면 「문서」) */
 const 이름들 = new Map<string, string>();
+/** 문서마다 낸 결과 열쇠 */
+const 낸것들 = new Map<string, string[]>();
 
 async function 기록읽기<T>(보관: 보관소, 열쇠: string): Promise<T | undefined> {
   if (!열쇠검사(열쇠)) return undefined;
@@ -119,6 +125,7 @@ async function 들여오기(설정: 웹설정, id: string): Promise<void> {
     ...(기록.안저장 ? { 안저장: true } : {}),
   });
   이름들.set(id, 기록.이름);
+  낸것들.set(id, 기록.낸것 ?? []);
   기억판.set(id, 기록.판);
 }
 
@@ -131,6 +138,7 @@ async function 굳혀두기(설정: 웹설정, it: 열린문서): Promise<void> 
     ...(it.구조바꿈 ? { 구조바꿈: true } : {}),
     ...(it.안저장 ? { 안저장: true } : {}),
     연때: it.연때, 장부: s.장부, 다음번호: s.다음번호, 처음탈: s.처음탈, 고쳤나: s.고쳤나,
+    ...(낸것들.get(it.id)?.length ? { 낸것: 낸것들.get(it.id) } : {}),
   };
   const k = 문서열쇠(it.id);
   await 설정.보관.쓰기(k.바이트, s.바이트, 'application/hwp+zip');
@@ -150,6 +158,8 @@ export function 이름다듬기(이름: string, 기본 = '문서'): string {
 interface 일판 {
   설정: 웹설정;
   임시: string;
+  /** 이 요청이 다루는 문서 손잡이 (결과를 그 문서에 묶어 닫을 때 같이 지운다) */
+  문서?: string;
 }
 
 interface 웹도구 extends 도구 {
@@ -231,10 +241,14 @@ async function 링크내기(판: 일판, 경로: string, 이름: string, 갈래:
   const 바이트 = fs.readFileSync(경로);
   // 열쇠는 영문만 (보관소.ts 열쇠검사) — 한글 이름은 받기 링크가 붙인다
   const 끝 = (path.extname(이름).toLowerCase().match(/^\.[a-z]{1,8}$/) ?? [''])[0];
-  const 열쇠 = `out/${무작위(16)}/file${끝}`;
+  const 자리 = `out/${무작위(16)}`;
+  const 열쇠 = `${자리}/file${끝}`;
   await 판.설정.보관.쓰기(열쇠, 바이트, 갈래);
+  // 사람이 볼 이름은 주소가 아니라 옆에 둔다 — 주소는 요청 기록에 남는다
+  await 판.설정.보관.쓰기(`${자리}/name.txt`, Buffer.from(이름, 'utf8'), 'text/plain; charset=utf-8');
+  if (판.문서) 낸것들.set(판.문서, [...(낸것들.get(판.문서) ?? []), 열쇠, `${자리}/name.txt`]);
   const 만료 = (판.설정.지금?.() ?? Date.now()) + 받기만료밀리초;
-  return { 주소: 받기주소(판.설정.밑주소, 판.설정.비밀, 열쇠, 이름, 만료), 만료: new Date(만료).toISOString(), 크기: 바이트.length };
+  return { 주소: 받기주소(판.설정.밑주소, 판.설정.비밀, 열쇠, 만료), 만료: new Date(만료).toISOString(), 크기: 바이트.length };
 }
 
 function 고침스키마바꾸기(s: 스키마, 목록이름: string, 무엇: string): 스키마 {
@@ -357,7 +371,14 @@ export const 웹도구들: 웹도구[] = [
       if (!r.ok) return r.결과;
       return { path: r.경로, read_only: 인자['read_only'] === true, convert: 'builtin', _이름: r.이름 };
     },
-    뒤: async (r) => 내용고치기(r, (s) => { delete s['save_path']; delete s['also_open_as']; return s; }, undefined, 경로말빼기),
+    뒤: async (r, 인자, 판) => {
+      // **열었으면 올린 원본은 지운다** — 그 뒤로는 고치는 문서(docs/)만 남는다 (개인정보 줄이기 1)
+      if (!r.isError && typeof 인자['upload_id'] === 'string') {
+        const k = 올린열쇠(인자['upload_id']);
+        await 판.설정.보관.지우기([k.파일, k.기록]);
+      }
+      return 내용고치기(r, (s) => { delete s['save_path']; delete s['also_open_as']; return s; }, undefined, 경로말빼기);
+    },
   },
 
   {
@@ -482,6 +503,7 @@ export async function 웹도구부르기(이름: string, 인자: Record<string, 
     if (t.홀로) return await t.홀로(받은, 판);
 
     const 손잡이 = typeof 받은['doc_id'] === 'string' ? 받은['doc_id'] : undefined;
+    if (손잡이) 판.문서 = 손잡이;
     if (손잡이) await 들여오기(설정, 손잡이);
     const 앞ID수 = 손잡이 ? 웹문서방.꺼내기(손잡이)?.d.이름표.개수 : undefined;
 
@@ -496,23 +518,27 @@ export async function 웹도구부르기(이름: string, 인자: Record<string, 
     }
 
     let r = await t.처리(넘길, 웹문서방);
+    // 결과를 링크로 바꾸는 일(뒤)을 **굳히기 전에** 한다 — 낸 결과 열쇠도 문서 기록에 같이 적어야 닫을 때 지운다
+    const 앞낸수 = 손잡이 ? (낸것들.get(손잡이)?.length ?? 0) : 0;
+    if (t.뒤) r = await t.뒤(r, 받은, 판);
 
     // 굳혀 둘 손잡이: 새로 생긴 것(만들기·열기) 또는 받은 것
     const 새손잡이 = typeof r.structuredContent?.['doc_id'] === 'string' ? String(r.structuredContent['doc_id']) : undefined;
     const 굳힐 = 새손잡이 ?? 손잡이;
     if (새손잡이 && !r.isError) 이름들.set(새손잡이, (원이름 ?? '문서').replace(/\.(hwpx|hwp)$/i, ''));
     if (t.name === 'close_document' && 손잡이 && !r.isError) {
+      // 닫으면 문서와 **그 문서가 낸 결과까지** 바로 지운다 (받기 링크도 그때 죽는다)
       const k = 문서열쇠(손잡이);
-      await 설정.보관.지우기([k.바이트, k.기록]);
+      await 설정.보관.지우기([k.바이트, k.기록, ...(낸것들.get(손잡이) ?? [])]);
       기억판.delete(손잡이);
       이름들.delete(손잡이);
+      낸것들.delete(손잡이);
     } else if (굳힐) {
       const it = 웹문서방.꺼내기(굳힐);
       const ID늘었나 = it !== undefined && 앞ID수 !== undefined && it.d.이름표.개수 !== 앞ID수;
-      if (it && (t.annotations?.readOnlyHint !== true || ID늘었나 || 새손잡이)) await 굳혀두기(설정, it);
+      const 냈나 = (낸것들.get(굳힐)?.length ?? 0) !== 앞낸수;
+      if (it && (t.annotations?.readOnlyHint !== true || ID늘었나 || 새손잡이 || 냈나)) await 굳혀두기(설정, it);
     }
-
-    if (t.뒤) r = await t.뒤(r, 받은, 판);
     return r;
   } catch (e) {
     const 말 = e instanceof Error ? e.message : String(e);

@@ -80,6 +80,10 @@ fs.writeFileSync(path.join(낼곳, 'vercel.json'), JSON.stringify({
   // 길은 함수 하나가 다 받는다 (/mcp, /upload/…, /privacy, /)
   rewrites: [{ source: '/(.*)', destination: '/api/index' }],
   functions: { 'api/index.mjs': { maxDuration: 60, memory: 1024 } },
+  // 함수도 저장소(Blob, icn1)와 같은 서울에 둔다 (개인정보 줄이기 4)
+  regions: ['icn1'],
+  // 오래된 것 지우기 — 시간마다 (치우기.ts)
+  crons: [{ path: '/cron/cleanup', schedule: '0 * * * *' }],
 }, null, 2) + '\n');
 
 fs.copyFileSync(path.join(뿌리, 'LICENSE'), path.join(낼곳, 'LICENSE'));

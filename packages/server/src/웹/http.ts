@@ -20,6 +20,7 @@ import { 차림표, 서버판 } from '../서버.js';
 import { 웹도구들, 웹도구부르기, 올리기정보, type 웹설정 } from './웹방.js';
 import { 기억보관소, 열쇠검사, 받기확인 } from './보관소.js';
 import { 크레딧보기 } from './크레딧.js';
+import { 치우기 } from './치우기.js';
 
 export const 웹이름 = 'munseo-nuri';
 export const 웹제목 = '문서누리';
@@ -89,13 +90,17 @@ export async function 웹처리(요청: Request, 설정: 웹설정): Promise<Res
   const 받기 = /^\/download\/(.+)$/.exec(p);
   if (받기 && (요청.method === 'GET' || 요청.method === 'HEAD')) {
     const 열쇠 = decodeURIComponent(받기[1]!);
-    const 허락 = 받기확인(설정.비밀, 열쇠, url.searchParams, 설정.지금?.() ?? Date.now());
-    if (!허락) return new Response(쪽('받기 링크가 닫혔다', '<p>이 링크는 틀렸거나 한 시간이 지나 닫혔습니다. 대화로 돌아가 다시 내보내 달라고 하세요.</p>'), { status: 403, headers: 쪽머리 });
+    if (!받기확인(설정.비밀, 열쇠, url.searchParams, 설정.지금?.() ?? Date.now())) {
+      return new Response(쪽('받기 링크가 닫혔다', '<p>이 링크는 틀렸거나 한 시간이 지나 닫혔습니다. 대화로 돌아가 다시 내보내 달라고 하세요.</p>'), { status: 403, headers: 쪽머리 });
+    }
     const 바이트 = await 설정.보관.읽기(열쇠);
-    if (!바이트) return new Response(쪽('파일이 없다', '<p>파일이 지워졌습니다(하루가 지났거나 문서를 닫았습니다).</p>'), { status: 404, headers: 쪽머리 });
-    const 갈래 = /\.html?$/i.test(허락.이름) ? 'text/html; charset=utf-8' : /\.hwpx$/i.test(허락.이름) ? 'application/hwp+zip' : 'application/octet-stream';
+    if (!바이트) return new Response(쪽('파일이 없다', '<p>파일이 지워졌습니다(한 시간이 지났거나 문서를 닫았습니다).</p>'), { status: 404, headers: 쪽머리 });
+    // 이름은 주소가 아니라 옆의 name.txt 에 있다 (보관소.ts 받기주소)
+    const 이름 = (await 설정.보관.읽기(열쇠.replace(/[^/]+$/, 'name.txt')))?.toString('utf8') || 열쇠.split('/').pop()!;
+    const 갈래 = /\.html?$/i.test(이름) ? 'text/html; charset=utf-8' : /\.hwpx$/i.test(이름) ? 'application/hwp+zip' : 'application/octet-stream';
     // 한글 이름은 RFC 5987 꼴로. 옛 꼴(filename=)에는 영문 대신 이름을 붙인다
-    const 영문 = 허락.이름.replace(/[^A-Za-z0-9._-]/g, '_');
+    const 영문 = 이름.replace(/[^A-Za-z0-9._-]/g, '_');
+    const 허락 = { 이름 };
     return new Response(요청.method === 'HEAD' ? null : new Uint8Array(바이트), {
       headers: {
         'content-type': 갈래,
@@ -110,6 +115,14 @@ export async function 웹처리(요청: Request, 설정: 웹설정): Promise<Res
 
   const 파일 = /^\/files\/(.+)$/.exec(p);
   if (파일 && 설정.보관 instanceof 기억보관소) return 기억파일(요청, 설정.보관, decodeURIComponent(파일[1]!), url.searchParams);
+
+  if (p === '/cron/cleanup') {
+    // Vercel Cron 이 시간마다 부른다. CRON_SECRET 이 있으면 그것을 본다. 없어도 지나간 것만 지우니 누가 불러도 탈이 없다
+    const 비밀 = 설정.크론비밀;
+    if (비밀 && 요청.headers.get('authorization') !== `Bearer ${비밀}`) return new Response('허락 없음', { status: 401 });
+    const r = await 치우기(설정.보관, 설정.지금?.() ?? Date.now());
+    return Response.json({ ok: true, deleted: r.지운묶음, files: r.지운파일 }, { headers: { 'cache-control': 'no-store' } });
+  }
 
   if (p === '/status') {
     // 열렸나 쉬나만 낸다 — 남은 돈은 안 낸다 (누구나 볼 수 있는 주소다)
@@ -218,10 +231,12 @@ function 개인정보쪽(밑: string): string {
 <h2>두는 곳과 기간</h2>
 <ul>
 <li>Vercel Blob 비공개 저장소에 둡니다. 이 저장소는 서명한 링크로만 열립니다.</li>
-<li>고치는 중인 문서는 닫으면(close_document) 바로 지웁니다. 닫지 않아도 마지막으로 고친 때부터 하루가 지나면 지워집니다.</li>
-<li>올린 파일과 내보낸 결과 파일은 올리거나 낸 때부터 하루가 지나면 지워집니다.</li>
-<li>올리기 링크는 30분, 받기 링크는 한 시간 뒤 쓸 수 없게 됩니다.</li>
-<li>서버 운영사(Vercel)는 요청 기록(시각, 주소, 응답 코드)을 남길 수 있습니다. 문서 내용은 기록에 넣지 않습니다.</li>
+<li>올린 파일은 문서를 열면 바로 지웁니다. 열지 않으면 30분 뒤 지웁니다.</li>
+<li>고치는 중인 문서는 닫으면(close_document) 바로 지웁니다. 닫지 않으면 마지막으로 고친 때부터 두 시간 뒤 지웁니다.</li>
+<li>내보낸 결과 파일은 한 시간 뒤 지웁니다. 문서를 닫으면 그때 같이 지웁니다.</li>
+<li>지우기는 한 시간마다 돕니다. 그래서 위 시간보다 한 시간까지 늦을 수 있습니다. 어떤 경우에도 하루를 넘기지 않습니다.</li>
+<li>서버 운영사(Vercel)는 요청 기록(시각, 주소, 응답 코드)을 남길 수 있습니다. 주소에는 파일 이름을 넣지 않고, 문서 내용은 기록에 넣지 않습니다.</li>
+<li>서버와 저장소는 서울 지역에 둡니다.</li>
 </ul>
 <h2>쓰는 곳</h2>
 <p>올린 파일은 AI가 요청한 문서 작업에만 씁니다. 다른 곳에 넘기거나 학습에 쓰지 않습니다.</p>

@@ -201,22 +201,62 @@ describe('웹 판 흐름', () => {
   it('올릴 수 없는 꼴과 서명 없는 받기는 거절한다', async () => {
     const 나쁜 = await 도구('start_upload', { file_name: 'x.exe' });
     expect(나쁜.isError).toBe(true);
-    const r = await 따라가기(`${밑}/download/out/AAAAAAAAAAAA/file.hwpx?until=99999999999999&name=x.hwpx&sig=틀림`);
+    const r = await 따라가기(`${밑}/download/out/AAAAAAAAAAAA/file.hwpx?until=99999999999999&sig=틀림`);
     expect(r.status).toBe(403);
   });
 
-  it('받기 링크는 한글 이름을 붙여 주고, 이름을 바꾸거나 시간이 지나면 거절한다', async () => {
+  it('**받기 주소에 파일 이름이 없다** — 받을 때 한글 이름을 붙이고, 서명·만료를 바꾸면 거절한다', async () => {
     const id = String((await 도구('create_document', {})).structuredContent['doc_id']);
-    const sv = await 도구('save_document', { doc_id: id, file_name: '가정통신문 초안' });
+    const sv = await 도구('save_document', { doc_id: id, file_name: '홍길동 가정통신문' });
     const 링크 = String(sv.structuredContent['download_url']);
-    expect(링크).toMatch(/\/download\/out\/[A-Za-z0-9_-]+\/file\.hwpx\?/);
+    expect(링크).toMatch(/\/download\/out\/[A-Za-z0-9_-]+\/file\.hwpx\?until=\d+&sig=/);
+    expect(decodeURIComponent(링크), '요청 기록에 남는 주소에 이름이 들어갔다').not.toContain('홍길동');
     const 받 = await 따라가기(링크);
     expect(받.status).toBe(200);
-    expect(받.headers.get('content-disposition')).toContain(encodeURIComponent('가정통신문 초안.hwpx'));
-    const 바꾼 = 링크.replace(/name=[^&]+/, `name=${encodeURIComponent('딴이름.hwpx')}`);
-    expect((await 따라가기(바꾼)).status).toBe(403);
+    expect(받.headers.get('content-disposition')).toContain(encodeURIComponent('홍길동 가정통신문.hwpx'));
+    expect((await 따라가기(링크.replace(/until=\d+/, 'until=99999999999999'))).status).toBe(403);
     const 지난 = { ...설정, 지금: () => Date.now() + 2 * 60 * 60 * 1000 };
     expect((await 웹처리(new Request(링크), 지난)).status).toBe(403);
+  });
+
+  it('**열면 올린 원본을 지우고, 닫으면 낸 결과까지 지운다**', async () => {
+    const 보관 = 설정.보관 as 기억보관소;
+    const up = await 도구('start_upload', { file_name: '표.hwpx' });
+    await 따라가기(String(up.structuredContent['upload_url']), 'PUT', 기준('ref-table-basic.hwpx'));
+    const o = await 도구('open_document', { upload_id: up.structuredContent['upload_id'] });
+    const id = String(o.structuredContent['doc_id']);
+    expect([...보관.칸.keys()].filter((k) => k.startsWith('uploads/')), '연 뒤에도 원본이 남았다').toEqual([]);
+    const sv = await 도구('save_document', { doc_id: id });
+    await 도구('render_html', { doc_id: id });
+    const 링크 = String(sv.structuredContent['download_url']);
+    expect([...보관.칸.keys()].filter((k) => k.startsWith('out/')).length).toBe(4);
+    기억비우기();   // 다른 인스턴스가 닫아도 낸 것을 안다
+    expect((await 도구('close_document', { doc_id: id })).isError).toBeFalsy();
+    expect([...보관.칸.keys()], '닫은 뒤 남은 것').toEqual([]);
+    expect((await 따라가기(링크)).status).toBe(404);
+  });
+
+  it('**시간마다 치우기** — 열지 않은 올리기 30분, 결과 1시간, 안 고친 문서 2시간', async () => {
+    let 지금 = Date.UTC(2026, 10, 30, 9);
+    const 보관 = new 기억보관소(밑, 's', () => 지금);
+    설정 = { ...설정, 보관, 지금: () => 지금 };
+    const id = String((await 도구('create_document', {})).structuredContent['doc_id']);
+    await 도구('save_document', { doc_id: id });
+    await 도구('start_upload', { file_name: 'a.hwpx' });
+    const 셈 = (갈래: string) => [...보관.칸.keys()].filter((k) => k.startsWith(`${갈래}/`)).length;
+    const 치움 = async () => (await (await 웹처리(new Request(`${밑}/cron/cleanup`), 설정)).json()) as { deleted: Record<string, number> };
+    지금 += 31 * 60 * 1000;
+    expect((await 치움()).deleted).toEqual({ uploads: 1, out: 0, docs: 0 });
+    지금 += 30 * 60 * 1000;
+    expect((await 치움()).deleted).toEqual({ uploads: 0, out: 1, docs: 0 });
+    expect(셈('docs')).toBe(2);
+    지금 += 60 * 60 * 1000;
+    expect((await 치움()).deleted).toEqual({ uploads: 0, out: 0, docs: 1 });
+    expect([...보관.칸.keys()]).toEqual([]);
+    // CRON_SECRET 이 있으면 그것 없이는 못 부른다
+    const 잠금 = { ...설정, 크론비밀: 'k' };
+    expect((await 웹처리(new Request(`${밑}/cron/cleanup`), 잠금)).status).toBe(401);
+    expect((await 웹처리(new Request(`${밑}/cron/cleanup`, { headers: { authorization: 'Bearer k' } }), 잠금)).status).toBe(200);
   });
 
   it('HTML 은 받기 링크로 준다 (답에 싣지 않는다)', async () => {

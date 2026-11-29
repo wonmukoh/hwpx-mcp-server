@@ -21,6 +21,8 @@ export interface 보관소 {
   지우기(열쇠들: string[]): Promise<void>;
   /** 이 열쇠에 **바로 PUT** 할 주소 (브라우저·curl). 한도 바이트와 만료(ms). 받기는 `받기주소` 가 한다 */
   올릴주소(열쇠: string, 한도: number, 만료: number): Promise<string>;
+  /** 접두로 시작하는 열쇠들과 마지막으로 쓴 때(ms) — 치우기(`치우기.ts`)가 쓴다 */
+  목록(접두: string): Promise<{ 열쇠: string; 때: number }[]>;
 }
 
 /**
@@ -34,26 +36,27 @@ export function 열쇠검사(열쇠: string): boolean {
 }
 
 /**
- * 받기 링크 — `밑주소/download/<열쇠>?until=…&name=…&sig=…`. 보관소가 무엇이든 우리 함수가 받아
- * 서명을 보고 **한글 파일 이름을 붙여** 내려준다.
+ * 받기 링크 — `밑주소/download/<열쇠>?until=…&sig=…`. 보관소가 무엇이든 우리 함수가 받아 서명을 보고 내려준다.
+ *
+ * **파일 이름을 주소에 안 싣는다.** 주소는 요청 기록(Vercel 로그)에 남는다 — 학생 이름이 든 파일 이름이
+ * 거기 남지 않게, 이름은 결과 옆 `name.txt` 에 두고 받을 때 붙인다 (개인정보 줄이기 2, 2026-11-30).
  */
-export function 받기서명(비밀: string, 열쇠: string, until: string, 이름: string): string {
-  return crypto.createHmac('sha256', 비밀).update(['download', 열쇠, until, 이름].join('\n')).digest('base64url');
+export function 받기서명(비밀: string, 열쇠: string, until: string): string {
+  return crypto.createHmac('sha256', 비밀).update(['download', 열쇠, until].join('\n')).digest('base64url');
 }
 
-export function 받기주소(밑주소: string, 비밀: string, 열쇠: string, 이름: string, 만료: number): string {
+export function 받기주소(밑주소: string, 비밀: string, 열쇠: string, 만료: number): string {
   const until = String(만료);
-  const q = new URLSearchParams({ until, name: 이름, sig: 받기서명(비밀, 열쇠, until, 이름) });
+  const q = new URLSearchParams({ until, sig: 받기서명(비밀, 열쇠, until) });
   return `${밑주소}/download/${열쇠}?${q.toString()}`;
 }
 
 /** 받기 요청의 서명이 맞나 */
-export function 받기확인(비밀: string, 열쇠: string, q: URLSearchParams, 지금 = Date.now()): { 이름: string } | undefined {
-  const until = q.get('until') ?? '', 이름 = q.get('name') ?? '', sig = q.get('sig') ?? '';
-  if (!열쇠검사(열쇠) || !until || !(Number(until) >= 지금)) return undefined;
-  const a = Buffer.from(sig), b = Buffer.from(받기서명(비밀, 열쇠, until, 이름));
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return undefined;
-  return { 이름: 이름 || 'file' };
+export function 받기확인(비밀: string, 열쇠: string, q: URLSearchParams, 지금 = Date.now()): boolean {
+  const until = q.get('until') ?? '', sig = q.get('sig') ?? '';
+  if (!열쇠검사(열쇠) || !until || !(Number(until) >= 지금)) return false;
+  const a = Buffer.from(sig), b = Buffer.from(받기서명(비밀, 열쇠, until));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /** 추측할 수 없는 값 (URL 에 그대로 쓴다) */
@@ -68,11 +71,14 @@ export function 무작위(바이트 = 18): string {
  * 우리 HTTP 길이 `서명맞나` 로 확인한다.
  */
 export class 기억보관소 implements 보관소 {
-  readonly 칸 = new Map<string, { 바이트: Buffer; 갈래?: string }>();
-  constructor(private readonly 밑주소: string, private readonly 비밀: string = 무작위(32)) {}
+  readonly 칸 = new Map<string, { 바이트: Buffer; 갈래?: string; 때: number }>();
+  constructor(private readonly 밑주소: string, private readonly 비밀: string = 무작위(32), private readonly 지금 = () => Date.now()) {}
 
   async 쓰기(열쇠: string, 바이트: Buffer, 갈래?: string) {
-    this.칸.set(열쇠, { 바이트: Buffer.from(바이트), ...(갈래 ? { 갈래 } : {}) });
+    this.칸.set(열쇠, { 바이트: Buffer.from(바이트), ...(갈래 ? { 갈래 } : {}), 때: this.지금() });
+  }
+  async 목록(접두: string) {
+    return [...this.칸.entries()].filter(([k]) => k.startsWith(접두)).map(([열쇠, v]) => ({ 열쇠, 때: v.때 }));
   }
   async 읽기(열쇠: string) {
     return this.칸.get(열쇠)?.바이트;
@@ -150,6 +156,18 @@ export class 블롭보관소 implements 보관소 {
     if (!열쇠들.length) return;
     const { del } = await this.blob();
     await del(열쇠들);
+  }
+
+  async 목록(접두: string) {
+    const { list } = await this.blob();
+    const 나온: { 열쇠: string; 때: number }[] = [];
+    let cursor: string | undefined;
+    do {
+      const r = await list({ prefix: 접두, limit: 1000, ...(cursor ? { cursor } : {}) });
+      for (const b of r.blobs) 나온.push({ 열쇠: b.pathname, 때: new Date(b.uploadedAt).getTime() });
+      cursor = r.hasMore ? r.cursor : undefined;
+    } while (cursor);
+    return 나온;
   }
 
   async 올릴주소(열쇠: string, 한도: number, 만료: number) {

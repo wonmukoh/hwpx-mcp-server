@@ -18,6 +18,10 @@
 - 한글을 띄우는 것(`.hwp` 를 한글로 바꾸기, `.hwp`·PDF·PNG 내보내기, 보안 창 지킴이)은 웹에 없다. `.hwp` 는 한글 없이(`builtin`) 연다.
 - 도구마다 `title`·`readOnlyHint`·`destructiveHint`·`idempotentHint`·`openWorldHint` 를 다 적었다 (커넥터 목록 심사).
 - 로컬 도구 속은 그대로 쓴다 — 웹 층이 `upload_id` 를 임시 경로로, 결과 파일을 링크로 바꿀 뿐이다.
+- **기본 제공량을 다 쓰면 쉰다** (사용자 「기본제공량 떨어지면 로컬 사용하는걸로 하자」). 15분마다 Vercel 크레딧을 보고 $1 아래면
+  도구가 「로컬 판(hwpx)을 써라」로 답한다. 열어 둔 문서의 `save_document`·`close_document` 는 둔다. 다음 기간에 다시 연다. `/status`.
+  팀 예산의 「멈춤」은 팀의 모든 프로젝트를 멈춰서 쓰지 않았다.
+- 받기 링크는 우리 함수 `/download`(HMAC) — Vercel Blob 서명 토큰이 경로의 한글을 깨뜨려(실측) Blob 열쇠는 영문만 쓴다.
 
 ### 문서 층
 

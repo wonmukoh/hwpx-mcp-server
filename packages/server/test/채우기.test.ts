@@ -124,3 +124,75 @@ describe('fill — 남의 칸을 덮지 않는다', () => {
     expect(await 글()).toContain('0|성명|홍길동|연락처|');
   });
 });
+
+describe('fill — down: 명부 한 열을 한 번에', () => {
+  it('**라벨 아래 빈 칸에 줄마다 차례로 넣는다**', async () => {
+    const { 채우기, 글 } = await 표문서([{ headers: ['번호', '성명', '비고'], rows: [['1', '', ''], ['2', '', ''], ['3', '', '']] }]);
+    const r = await 채우기([{ op: 'fill', find: '성명', text: '김가\n이나\n박다', down: true }]);
+    expect(r['ok'], JSON.stringify(r)).toBe(true);
+    expect((r['results'] as { id: string; note: string }[])[0]!.note).toMatch(/아래 3칸/);
+    const 줄 = await 글();
+    expect(줄).toContain('1|1|김가|');
+    expect(줄).toContain('3|3|박다|');
+  });
+
+  it('**빈 칸이 모자라면 하나도 안 넣는다**', async () => {
+    const { 채우기, 글 } = await 표문서([{ headers: ['번호', '성명'], rows: [['1', ''], ['2', '']] }]);
+    const r = await 채우기([{ op: 'fill', find: '성명', text: '가\n나\n다', down: true }]);
+    expect(r['ok']).toBe(false);
+    expect(String(r['reason'])).toMatch(/2개라 값 3개/);
+    expect(await 글()).toContain('1|1|');
+  });
+
+  it('**이미 찬 칸은 건너뛰고 처음 빈 칸부터, 「계」 줄은 안 채운다**', async () => {
+    const { 채우기, 글 } = await 표문서([{ headers: ['구분', '성명'], rows: [['1', '홍길동'], ['2', ''], ['3', ''], ['계', '']] }]);
+    const r = await 채우기([{ op: 'fill', find: '성명', text: '가\n나', down: true }]);
+    expect(r['ok'], JSON.stringify(r)).toBe(true);
+    const 줄 = await 글();
+    expect(줄).toContain('1|1|홍길동');
+    expect(줄).toContain('2|2|가');
+    expect(줄).toContain('3|3|나');
+    const r2 = await 채우기([{ op: 'fill', find: '성명', text: '다', down: true }]);
+    expect(r2['ok'], '「계」 줄에 넣으면 안 된다').toBe(false);
+  });
+});
+
+async function 글문서(글들: string[]) {
+  const 방 = new 문서방();
+  const doc_id = sc(await 도구부르기('create_document', {}, 방))['doc_id'] as string;
+  await 도구부르기('compose', { doc_id, blocks: 글들.map((text) => ({ kind: 'body', text })) }, 방);
+  const 채우기 = async (edits: Record<string, unknown>[]) => sc(await 도구부르기('edit', { doc_id, edits }, 방));
+  const 글 = async () => (sc(await 도구부르기('get_content', { doc_id }, 방))['text'] as string).split('\n');
+  return { 채우기, 글 };
+}
+
+describe('fill — 표가 아닌 양식의 「라벨 : ____」', () => {
+  it('**글 가운데 라벨 뒤 빈자리에 넣는다** (뒤 글은 그대로)', async () => {
+    const { 채우기, 글 } = await 글문서(['학년 반 번호   성명 :            보호자 확인 (인)']);
+    const r = await 채우기([{ op: 'fill', find: '성명', text: '홍길동' }]);
+    expect(r['ok'], JSON.stringify(r)).toBe(true);
+    expect((r['results'] as { id: string }[])[0]!.id).toMatch(/^p_/);
+    expect((await 글()).join('\n')).toContain('성명 : 홍길동 보호자 확인 (인)');
+  });
+
+  it('**밑줄·빈 괄호 자리도 본다**', async () => {
+    const { 채우기, 글 } = await 글문서(['연락처: ________', '학생 이름(        )']);
+    expect((await 채우기([{ op: 'fill', find: '연락처', text: '010-1234-5678' }, { op: 'fill', find: '학생 이름', text: '김가' }]))['ok']).toBe(true);
+    const 줄 = await 글();
+    expect(줄.join('\n')).toContain('연락처: 010-1234-5678');
+    expect(줄.join('\n')).toContain('학생 이름( 김가 )');
+  });
+
+  it('**같은 라벨 빈자리가 두 곳이면 안 넣고 문단을 알려 준다**', async () => {
+    const { 채우기 } = await 글문서(['신청인 성명 :          ', '보호자 성명 :          ']);
+    const r = await 채우기([{ op: 'fill', find: '성명', text: '홍길동' }]);
+    expect(r['ok']).toBe(false);
+    expect(String(r['reason'])).toMatch(/2곳/);
+    expect(String(r['how'])).toMatch(/p_\w+, p_\w+/);
+  });
+
+  it('라벨이 낱말 가운데면 안 걸린다 (「대표성명」 은 「성명」 이 아니다)', async () => {
+    const { 채우기 } = await 글문서(['대표성명 :          ']);
+    expect((await 채우기([{ op: 'fill', find: '성명', text: '홍' }]))['ok']).toBe(false);
+  });
+});

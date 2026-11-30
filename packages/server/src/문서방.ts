@@ -64,11 +64,47 @@ const 섞는수 = 1_010_101_01;   // 36^6 과 서로소
 // 0 부터 시작하면 첫 손잡이가 `doc_000000` 이 되어 번호처럼 보인다
 const 밀기 = 104_729;
 
+/**
+ * 웹 판의 방 꾸밈. 웹은 **로그인이 없어** 손잡이 자체가 열쇠다(2026-11-29 사용자 「로그인 없이 시작」).
+ *
+ *   - `손잡이만들기`: 추측할 수 없는 긴 값을 쓴다. 차례로 매기면 남의 문서 손잡이를 셈해 낼 수 있다.
+ *   - `숨김`: 못 찾았을 때 **다른 열린 손잡이를 늘어놓지 않는다.** 한 인스턴스가 여러 사람의 요청을 받는다.
+ */
+export interface 방꾸밈 {
+  손잡이만들기?: () => string;
+  숨김?: boolean;
+  /**
+   * 방이 **기억 칸일 뿐**이다 — 문서는 저장소에 있다. 오래 안 쓴 것(10분)과 넘친 것(오래된 차례)은
+   * 고치고 저장 안 했어도 치운다. 다음 요청이 저장소에서 되살린다.
+   */
+  기억만?: boolean;
+}
+
+/** 웹 판: 기억에 둘 문서 수와 시간 — 넘으면 저장소에서 다시 읽는다 */
+export const 기억칸수 = 24;
+export const 기억밀리초 = 10 * 60 * 1000;
+
 export class 문서방 {
   private readonly 방 = new Map<string, 열린문서>();
   private 다음번호 = 0;
 
-  constructor(private readonly 지금 = () => Date.now()) {}
+  constructor(private readonly 지금 = () => Date.now(), private readonly 꾸밈: 방꾸밈 = {}) {}
+
+  /**
+   * 웹 판: 저장소에서 되살린 문서를 **앞 요청의 손잡이 그대로** 들여놓는다. 이미 있으면 갈아 끼운다.
+   */
+  되들이기(id: string, d: 문서, 덧: Omit<열린문서, 'id' | 'd' | '마지막으로쓴때'>): 열린문서 {
+    this.방.delete(id);
+    this.오래된것치우기();
+    const it: 열린문서 = { ...덧, id, d, 마지막으로쓴때: this.지금() };
+    this.방.set(id, it);
+    return it;
+  }
+
+  /** 기억에서만 뺀다 (웹 판: 저장소에 없어진 손잡이) */
+  잊기(id: string): void {
+    this.방.delete(id);
+  }
 
   /** 열린 문서 수 */
   get 개수(): number {
@@ -82,7 +118,8 @@ export class 문서방 {
     const 때 = this.지금();
     let id: string;
     do {
-      id = `doc_${(((this.다음번호++ + 밀기) * 섞는수) % 자리).toString(36).padStart(6, '0')}`;
+      id = this.꾸밈.손잡이만들기?.()
+        ?? `doc_${(((this.다음번호++ + 밀기) * 섞는수) % 자리).toString(36).padStart(6, '0')}`;
     } while (this.방.has(id));
 
     this.방.set(id, {
@@ -107,6 +144,13 @@ export class 문서방 {
 
   /** 못 찾았을 때 뭐라고 할지 — **다음에 무엇을 할지까지** 말한다 */
   못찾음말(id: string): { 이유: string; 어떻게: string } {
+    if (this.꾸밈.숨김) {
+      return {
+        이유: `${id} 라는 문서가 없다`,
+        어떻게: '손잡이를 그대로 옮겼는지 보라. 닫았거나 하루가 지나 지워졌으면 start_upload 로 파일을 다시 올려 '
+          + 'open_document 하거나 create_document 로 새로 만든다.',
+      };
+    }
     const 열린것 = [...this.방.keys()];
     return {
       이유: `${id} 라는 문서가 없다`,
@@ -157,6 +201,12 @@ export class 문서방 {
    */
   private 오래된것치우기(): void {
     const 때 = this.지금();
+    if (this.꾸밈.기억만) {
+      for (const [id, it] of this.방) if (때 - it.마지막으로쓴때 > 기억밀리초) this.방.delete(id);
+      const 차례 = [...this.방.values()].sort((a, b) => a.마지막으로쓴때 - b.마지막으로쓴때);
+      while (차례.length >= 기억칸수) this.방.delete(차례.shift()!.id);
+      return;
+    }
     for (const [id, it] of this.방) {
       if (때 - it.마지막으로쓴때 > 수명밀리초 && !it.안저장) this.방.delete(id);
     }

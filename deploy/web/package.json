@@ -1,0 +1,11 @@
+{
+  "name": "munseo-nuri-web",
+  "version": "0.13.0",
+  "private": true,
+  "type": "module",
+  "description": "문서누리 — 한글(HWPX) 문서 MCP 서버, 웹 판",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

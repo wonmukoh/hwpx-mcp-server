@@ -38,6 +38,26 @@ export interface 연산기록 {
   말: string;
 }
 
+/** 요청 사이에 들고 가는 문서 (웹 판) — `문서.스냅샷` 이 내고 `문서.되살리기` 가 받는다 */
+export interface 문서스냅샷 {
+  /** 지금 나무를 굳힌 HWPX */
+  바이트: Buffer;
+  /** [구역 부품 이름, 그 구역에서 몇 번째 요소인가(앞에서부터, 0부터), ID] */
+  장부: [string, number, string][];
+  /** 이름표가 다음에 매길 차례 */
+  다음번호: number;
+  /** 처음 열 때 있던 흠 */
+  처음탈: string[];
+  /** 연 뒤 고친 적이 있나 */
+  고쳤나: boolean;
+}
+
+/** 요소를 문서 차례(앞에서부터, 부모 먼저)로 걷는다 — 굳힐 때와 되살릴 때 같은 차례여야 한다 */
+function 요소걷기(el: ElementNode, f: (el: ElementNode) => void): void {
+  f(el);
+  for (const c of el.children) if (c.kind === 'element') 요소걷기(c, f);
+}
+
 /** ID 로 가리킬 수 있는 것 */
 export type 가리킨것 =
   | { 갈래: '문단'; 문단: 문단; 구역: 구역 }
@@ -69,6 +89,9 @@ export class 문서 {
    */
   지운넘친줄정보 = 0;
 
+  /** 스냅샷에서 되살린 문서가 **그 앞에서** 고쳐졌었나 (웹 판, `되살리기`) */
+  private 앞서고침 = false;
+
   private constructor(
     private readonly 통: HwpxContainer,
     readonly 머리: 머리글,
@@ -89,6 +112,70 @@ export class 문서 {
   /** 빈 문서. 템플릿은 한글이 저장한 것 그대로다 */
   static 새로(): 문서 {
     return 문서.찍어서(HwpxContainer.빈문서());
+  }
+
+  // ── 웹: 요청 사이에 문서를 잇는다 ────────────────────────────────────────
+  //
+  // 웹 판(Vercel)은 요청마다 다른 인스턴스가 받을 수 있다. 연 문서를 기억에만 두면 다음 요청에서
+  // 사라진다. 그래서 요청이 끝날 때 **지금 나무를 바이트로 굳히고 ID 장부를 같이 적어 두었다가**
+  // 다음 요청에서 그대로 되살린다. 되살린 문서는 같은 ID 로 같은 요소를 가리킨다.
+  //
+  // `저장()` 을 쓰지 않는다. 저장은 규격 검사로 막고 줄 정보를 지운다 — 고치는 도중의 문서를 잠깐
+  // 맡겨 두는 일에 그 검사를 걸면, 다음 고침으로 풀릴 흠 때문에 맡기지도 못한다.
+
+  /** 지금 상태를 굳힌다. 고친 부품만 컨테이너에 되쓰고(검사 없이) ID 장부를 구역·요소 차례로 적는다 */
+  스냅샷(): 문서스냅샷 {
+    if (this.머리.dirty) this.통.writeText(부품.header, this.머리.toXml());
+    for (const [이름, doc] of this.구역doc) if (doc.root.dirty) this.통.writeText(이름, serializeXml(doc));
+    const 장부: [string, number, string][] = [];
+    for (const [이름, doc] of this.구역doc) {
+      let 차례 = 0;
+      요소걷기(doc.root, (el) => {
+        const id = this.이름표.매긴것(el);
+        if (id !== undefined) 장부.push([이름, 차례, id]);
+        차례++;
+      });
+    }
+    return {
+      바이트: this.통.save(),
+      장부,
+      다음번호: this.이름표.다음,
+      처음탈: [...this.처음탈],
+      고쳤나: this.dirty,
+    };
+  }
+
+  /**
+   * 굳힌 것을 되살린다. **열 때의 검사를 다시 하지 않는다** — 처음탈은 처음 열 때 것을 그대로
+   * 잇는다(안 그러면 우리가 낸 흠이 「처음부터 있던 것」 이 되어 저장을 못 막는다).
+   * 장부의 자리에 요소가 없거나 이름표가 겹치면 그 ID 만 버리고 개수를 돌려준다.
+   */
+  static 되살리기(s: 문서스냅샷): { d: 문서; 잃은ID: number } {
+    const 통 = HwpxContainer.open(s.바이트);
+    const d = new 문서(통, 부품읽기(부품.header, () => new 머리글(통.readText(부품.header))));
+    d.처음탈 = new Set(s.처음탈);
+    d.앞서고침 = s.고쳤나;
+    const 구역별 = new Map<string, Map<number, string>>();
+    for (const [이름, 차례, id] of s.장부) {
+      let m = 구역별.get(이름);
+      if (!m) { m = new Map(); 구역별.set(이름, m); }
+      m.set(차례, id);
+    }
+    let 붙인수 = 0;
+    for (const [이름, 자리들] of 구역별) {
+      if (!d.구역이름들.includes(이름)) continue;
+      const 뿌리 = d.구역(이름).root;
+      let 차례 = 0;
+      요소걷기(뿌리, (el) => {
+        const id = 자리들.get(차례);
+        if (id !== undefined && d.이름표.되붙이기(el, id)) 붙인수++;
+        차례++;
+      });
+    }
+    // 구역이 장부에 없어도(ID 를 하나도 안 매긴 구역) 다시 읽어 둔다 — 「모든 구역을 읽었다」는 앞 가정을 지킨다
+    for (const 이름 of d.구역이름들) d.구역(이름);
+    d.이름표.다음 = s.다음번호;
+    return { d, 잃은ID: s.장부.length - 붙인수 };
   }
 
   // ── 구역 ────────────────────────────────────────────────────────────────
@@ -1112,7 +1199,7 @@ export class 문서 {
    * 고치는 길(`edit.ts`)을 지나야만 켜지는 표시다.
    */
   get dirty(): boolean {
-    if (this.머리.dirty || this.통.dirty) return true;
+    if (this.앞서고침 || this.머리.dirty || this.통.dirty) return true;
     for (const doc of this.구역doc.values()) if (doc.root.dirty) return true;
     return false;
   }

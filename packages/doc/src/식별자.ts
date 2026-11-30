@@ -167,6 +167,34 @@ export class 이름표 {
   같은종류(앞: string): string[] {
     return [...this.아이디에서.keys()].filter((k) => k.startsWith(`${앞}_`));
   }
+
+  // ── 웹: 요청 사이에 장부를 잇는다 ──────────────────────────────────────────
+  //
+  // 웹 판은 요청마다 다른 인스턴스가 받을 수 있어, 문서를 저장소에서 다시 연다. 다시 열면 노드
+  // 객체가 새것이라 장부가 비고, 다시 매기면 짜임을 고친 문서는 딴 ID 가 나온다(위 「연 문서 안에서만」).
+  // 그래서 노드 대신 **구역 안에서 몇 번째 요소인가**로 장부를 적어 두었다가 되붙인다 (`문서.스냅샷`).
+
+  /** 이 노드에 이미 매긴 ID. 없으면 매기지 않고 undefined */
+  매긴것(node: ElementNode): string | undefined {
+    return this.노드에서.get(node);
+  }
+
+  /** 적어 둔 ID 를 그 노드에 되붙인다. 이미 다른 노드가 쓰는 ID 면 안 붙이고 false */
+  되붙이기(node: ElementNode, id: string): boolean {
+    if (this.아이디에서.has(id) || this.노드에서.has(node)) return false;
+    this.노드에서.set(node, id);
+    this.아이디에서.set(id, node);
+    return true;
+  }
+
+  /** 다음에 매길 차례 — 되살린 뒤 새 ID 가 앞 것과 겹치지 않게 같이 잇는다 */
+  get 다음(): number {
+    return this.다음번호;
+  }
+
+  set 다음(n: number) {
+    this.다음번호 = n;
+  }
 }
 
 /**

@@ -463,8 +463,8 @@ const 고장들 = [
   [
     '합계 줄 아래 줄까지 더해 합계가 틀렸다 한다 (예시 줄이 낀 표)',
     'packages/server/src/검산.ts',
-    '  if (합줄 !== 줄수 - 1) return [];',
-    '',
+    '  else return [];',
+    '  else { 더할 = [...Array(줄수).keys()].filter((y) => y !== 합줄); 말 = 앞말; }',
     'packages/server/test/검산.test.ts',
   ],
   [

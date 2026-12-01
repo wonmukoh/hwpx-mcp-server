@@ -648,7 +648,7 @@ function 못옮긴이름(태그: string): string {
  * 한 구역이 열 장이 되기도 한다. 진짜 쪽 나눔은 브라우저가 한다.
  */
 function 구역엮기(s: 구역, c: 엮는이, 첫째: boolean): string {
-  const 크기 = s.용지크기;
+  const 크기 = s.보이는크기;
   const 여백 = s.쪽여백 ?? {};
   const 안쪽 = 크기 === undefined
     ? undefined
@@ -673,10 +673,11 @@ function 구역엮기(s: 구역, c: 엮는이, 첫째: boolean): string {
  * 세로꼴(59528 × 84188)이었다. 그 값을 믿고 뒤집었더니 A4 세로 문서가
  * **가로 PDF** 로 나왔다(842 × 595pt).
  *
- * `width`·`height` 에 이미 방향이 들어 있다. 그것만 쓴다.
+ * **고침 (2026-12-01):** 거꾸로였다 — `WIDELY` 가 세로이고, 한글은 가로를 `NARROWLY` 로 적되 치수는 세로 그대로 둔다
+ * (AI교과서 선정 매뉴얼의 가로 구역, 드라이브의 가로 대본). 그래서 `구역.보이는크기`(NARROWLY 면 바꿈)를 쓴다.
  */
 function 쪽규칙(d: 문서): string {
-  const 크기 = d.구역들[0]?.용지크기;
+  const 크기 = d.구역들[0]?.보이는크기;
   if (크기 === undefined) return '@page { margin: 0 }';
   return `@page { size: ${mm(크기.너비)} ${mm(크기.높이)}; margin: 0 }`;
 }

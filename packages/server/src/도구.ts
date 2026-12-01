@@ -381,6 +381,7 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
   ),
   replace: 글자('replace 로 바꿀 글'),
   down: 참거짓('fill — 줄마다 라벨 아래 빈 칸에 (명부 한 열)'),
+  landscape: 참거짓('set_page — true 가로, false 세로 (id 주면 그 구역만)'),
   limit: 범위(정수('replace 로 어구를 몇 개까지 바꿀까 (나온 어구 하나가 하나). 안 주면 다'), 1),
   bold: 참거짓('set_style — 굵게'),
   italic: 참거짓('set_style — 기울임'),
@@ -390,11 +391,11 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
     ['super', 'sub', 'none']),
   emphasis: 글자(
     // 표본 2564개가 다 NONE 이라 실제로 쓰는 문서를 못 봤다 — 그래서 「넣고 확인하라」 를 남긴다
-    'set_style — 강조점 종류 (예: DOT_ABOVE). none 이면 없앤다. 쓰는 문서를 못 봤으니 넣고 확인하라',
+    'set_style — 강조점 종류 (예: DOT_ABOVE). none 이면 없앤다',
   ),
   border: 글자(
     "set_style·set_page — 테두리. \"0.4 mm #2A5DA8\" 처럼 굵기와 색. "
-    + '지우려면 "none". 문단에 주면 문단 테두리, set_page 면 쪽 테두리다',
+    + '지우려면 "none". set_page 면 쪽 테두리',
   ),
   background: 글자('set_style·set_page — 배경색 #RRGGBB. none 이면 안 채운다'),
   url: 글자('set_link — 갈 곳 (웹 주소·책갈피 이름). "none" 이면 그 어구의 링크를 푼다. 이미 걸린 어구면 주소만 바꾼다'),
@@ -430,15 +431,15 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
   rows: 범위(정수('split_cell — 세로로 몇 줄로 나눌까. 안 주면 합침을 푼다'), 1, 100),
   cols: 범위(정수('split_cell — 가로로 몇 칸으로 나눌까. 안 주면 합침을 푼다'), 1, 100),
   page_break: 고름(
-    'set_table — 쪽 경계에서 표를 어떻게 나눌까. split 은 한글의 「나눔」(칸 안 글도 두 쪽에 걸쳐 '
-    + '이어진다) · cell 은 「셀 단위로 나눔」(줄 경계에서만 나뉘고 긴 칸은 통째로 다음 쪽으로) · '
-    + 'none 은 「나누지 않음」. **글자처럼 취급하는 표는 무엇을 줘도 안 나뉜다** — treat_as_char: false 를 같이 준다',
+    'set_table — 쪽 경계에서 표를 어떻게 나눌까. split 「나눔」(칸 안 글도 두 쪽에 걸친다) · '
+    + 'cell 「셀 단위로 나눔」(줄 경계에서만) · none 「나누지 않음」. '
+    + '**글자처럼 취급하는 표는 무엇을 줘도 안 나뉜다** — treat_as_char: false 를 같이 준다',
     ['split', 'cell', 'none']),
   repeat_header: 참거짓('set_table — 머리 줄을 쪽마다 되풀이할까'),
   // 학교 양식 표는 거의 다 글자처럼 취급이 켜져 있다. 켜진 표는 쪽을 못 넘겨, 칸에 긴 글을
   // 넣으면 표가 통째로 다음 쪽으로 밀리고 잘렸다 (2026-10-22 가산점 양식). 끌 길이 없었다.
   treat_as_char: 참거짓(
-    'set_table — 글자처럼 취급 (「표/셀 속성 → 기본 → 위치」). 켜진 표는 글자 하나처럼 줄 안에 들어 '
+    'set_table — 글자처럼 취급. 켜진 표는 글자 하나처럼 줄 안에 들어 '
     + '**쪽을 못 넘긴다** — 칸에 긴 글을 넣어 표가 한 쪽보다 길어지면 false 로 끄고 page_break: split 을 같이 준다. '
     + 'get_content 의 treat_as_char 로 지금 값을 본다',
   ),
@@ -1814,6 +1815,7 @@ interface 고침 {
   with_id?: string;
   path?: string; width?: number; height?: number;
   down?: boolean;
+  landscape?: boolean;
 }
 
 /**
@@ -2266,9 +2268,25 @@ function 고침하나(d: 문서, e: 고침): 결과<number | { 수: number; 말?
     // (BOTH·EVEN·ODD). 실측 108개가 전부 borderFillIDRef=1 을 가리키니,
     // 만드는 것이 아니라 **가리키는 곳을 바꾸는** 일이다.
     case 'set_page': {
-      if (e.border === undefined && e.background === undefined) {
-        return 안됨('set_page 에 border 도 background 도 없다',
-          'border 나 background 가운데 적어도 하나를 줘라.');
+      if (e.border === undefined && e.background === undefined && e.landscape === undefined) {
+        return 안됨('set_page 에 border·background·landscape 가 다 없다',
+          '셋 가운데 적어도 하나를 줘라.');
+      }
+      // **가로·세로** — id(문단)를 주면 그 문단이 든 구역만, 안 주면 모든 구역 (`구역.방향주기`)
+      if (e.landscape !== undefined) {
+        let 구역들 = d.구역들;
+        if (e.id !== undefined) {
+          const p = d.찾기(e.id);
+          if (!p.ok) return p;
+          구역들 = [p.value.구역];
+        }
+        let 수 = 0;
+        for (const s of 구역들) {
+          const r = s.방향주기(e.landscape);
+          if (!r.ok) return r;
+          수 += r.value.바뀐수;
+        }
+        if (e.border === undefined && e.background === undefined) return 됨(수);
       }
       // 「1 mm red」 가 검정 테두리로, 「abc」 가 0.12mm 실선으로 조용히 들어갔다
       const 값탈 = 서식값검사({ ...(e.border !== undefined ? { border: e.border } : {}) });

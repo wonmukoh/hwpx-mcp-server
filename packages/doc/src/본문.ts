@@ -1242,9 +1242,39 @@ export class 구역 {
     return { 너비: Number(getAttr(pp, 'width')), 높이: Number(getAttr(pp, 'height')) };
   }
 
-  /** 글이 놓이는 너비 = 용지 너비 − 좌우 여백. 표 폭을 잡을 때 쓴다 */
-  get 본문너비(): number | undefined {
+  /**
+   * **가로 쪽인가.** 한글은 가로를 `hp:pagePr/@landscape="NARROWLY"` 로 적고 `width`·`height` 는 **세로 치수 그대로**
+   * 둔다 (표본: AI교과서 선정 매뉴얼의 가로 구역 59528 × 84188 NARROWLY, 드라이브의 가로 대본도 같다 — 2026-12-01).
+   * 세로 문서는 `WIDELY` 다 (표본 구역 36개 가운데 35개). 이름만 보고 거꾸로 읽으면 안 된다.
+   */
+  get 가로(): boolean {
+    const pp = this.쪽설정 && firstChildNamed(this.쪽설정, 'hp:pagePr');
+    return pp !== undefined && getAttr(pp, 'landscape') === 'NARROWLY';
+  }
+
+  /** 눈에 보이는 용지 크기 — 가로 쪽이면 너비·높이를 바꿔 준다. 글 너비·미리보기는 이것을 쓴다 */
+  get 보이는크기(): { 너비: number; 높이: number } | undefined {
     const 크기 = this.용지크기;
+    if (!크기) return undefined;
+    return this.가로 ? { 너비: 크기.높이, 높이: 크기.너비 } : 크기;
+  }
+
+  /**
+   * 가로·세로를 바꾼다. `landscape` 만 바꾸고 치수는 그대로 둔다 (한글이 그렇게 쓴다).
+   * 이미 그 방향이면 0 이다 (실패가 아니다).
+   */
+  방향주기(가로: boolean): 결과<{ 바뀐수: number }> {
+    const pp = this.쪽설정 && firstChildNamed(this.쪽설정, 'hp:pagePr');
+    if (!pp) return 안됨('이 구역에 쪽 설정(hp:secPr/hp:pagePr)이 없다', '한글이 만든 문서라면 늘 있다.');
+    const 값 = 가로 ? 'NARROWLY' : 'WIDELY';
+    if (getAttr(pp, 'landscape') === 값) return 됨({ 바뀐수: 0 });
+    setAttr(pp, 'landscape', 값);
+    return 됨({ 바뀐수: 1 });
+  }
+
+  /** 글이 놓이는 너비 = 보이는 용지 너비 − 좌우 여백. 표 폭을 잡을 때 쓴다 (가로 쪽이면 넓다) */
+  get 본문너비(): number | undefined {
+    const 크기 = this.보이는크기;
     const 여백 = this.쪽여백;
     if (!크기 || !여백) return undefined;
     return 크기.너비 - (여백['left'] ?? 0) - (여백['right'] ?? 0);

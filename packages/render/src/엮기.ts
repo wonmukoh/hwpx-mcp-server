@@ -171,7 +171,10 @@ function 문단스타일(모양: 문단모양 | undefined, p: ElementNode): stri
   }
   return 스타일({
     'text-align': 모양.정렬 === undefined ? undefined : 정렬표[모양.정렬],
-    'margin-left': 모양.왼여백 === 0 ? undefined : mm(모양.왼여백),
+    // **내어쓰기(들여쓰기 < 0)는 첫 줄을 왼쪽 여백에 두고 둘째 줄부터 안으로 민다.** 한글은 첫 줄을 여백 밖으로
+    // 내지 않는다. 전에는 text-indent 만 음수로 줘 첫 줄이 쪽 왼쪽 밖으로 나갔다 — 「※ 관련 문의」·글머리 「•」가
+    // 표·쪽 밖으로 빠졌다 (가정통신문 양식, 2026-12-01). 그래서 왼여백에 |내어쓰기| 를 더한다.
+    'margin-left': 왼쪽(모양, p),
     'margin-right': 모양.오른여백 === 0 ? undefined : mm(모양.오른여백),
     'margin-top': 모양.앞여백 === 0 ? undefined : mm(모양.앞여백),
     'margin-bottom': 모양.뒤여백 === 0 ? undefined : mm(모양.뒤여백),
@@ -181,11 +184,24 @@ function 문단스타일(모양: 문단모양 | undefined, p: ElementNode): stri
   });
 }
 
+function 왼쪽(모양: 문단모양, p: ElementNode): string | undefined {
+  // 표를 든 문단은 더하지 않는다 — 표는 첫 줄(왼쪽 여백 자리)에 앉는데, 블록인 표는 text-indent 를 안 받아
+  // 더한 만큼 오른쪽으로 밀려 쪽 밖으로 나갔다
+  // 뜬 개체(글자처럼 취급이 아닌 그림·도형)도 같다 — `.뜬것` 은 블록이라 문단 왼여백을 그대로 받는다
+  const 표든 = childrenNamed(p, 'hp:run').some((r) => r.children.some((c) => c.kind === 'element'
+    && (c.name === 'hp:tbl' || (getAttr(c, 'textWrap') !== undefined && getAttr(c, 'textWrap') !== 'TREAT_AS_CHAR'))));
+  const 값 = 모양.왼여백 + (모양.들여쓰기 < 0 && !표든 ? -모양.들여쓰기 : 0);
+  return 값 === 0 ? undefined : mm(값);
+}
+
 function 줄간격값(모양: 문단모양): string | undefined {
   const ls = 모양.줄간격;
   if (ls === undefined || ls.값 <= 0) return undefined;
-  // PERCENT 는 백분율 그대로. 나머지(FIXED·AT_LEAST)는 HWPUNIT 길이다
-  return ls.종류 === 'PERCENT' ? `${ls.값}%` : pt(ls.값);
+  // **PERCENT 는 배수(단위 없는 수)로.** `160%` 로 주면 문단(div)의 글자 크기로 한 번 셈해 길이로 굳어 아래로
+  // 물려 가서, 그 줄의 24pt 글자도 12pt 남짓한 줄에 들어가 윗줄과 겹쳤다 (가정통신문 머리글, 2026-12-01).
+  // 배수는 글자마다 제 크기로 셈한다 — 한글도 줄의 가장 큰 글자를 기준으로 퍼센트를 잰다.
+  // 나머지(FIXED·AT_LEAST)는 HWPUNIT 길이다
+  return ls.종류 === 'PERCENT' ? String(ls.값 / 100) : pt(ls.값);
 }
 
 /** 런 안의 것 하나 — 글이거나, 표거나, 그림이거나 */
@@ -259,6 +275,31 @@ function 글자스타일(m: 글자모양 | undefined): string {
 // ── 표 ──────────────────────────────────────────────────────────────────────
 
 /**
+ * **늘 합쳐진 채로만 나오는 열에도 폭을 준다.** `표.열폭` 은 한 칸짜리 셀에서만 폭을 모아, 어느 줄에서나
+ * 셋이 한 셀로 덮인 열(회신서의 「불참」 칸)은 폭이 없었다. 표 전체 폭은 아는 열의 합이라 그 열들이 0 으로
+ * 줄어 「불참」이 옆 「부모님」 칸 위에 겹쳐 그려졌다 (가정통신문 양식 2, 2026-12-01).
+ * 그런 셀의 너비에서 아는 열을 빼고 남은 것을 모르는 열에 고르게 나눈다. 더 못 메울 때까지 되풀이한다.
+ */
+function 폭메우기(t: 표): (number | undefined)[] {
+  const 폭들 = t.열폭;
+  for (let 바뀜 = true; 바뀜;) {
+    바뀜 = false;
+    for (const c of t.셀들) {
+      const a = c.자리;
+      if (a.colSpan <= 1) continue;
+      const 자리들 = Array.from({ length: a.colSpan }, (_, i) => a.col + i).filter((x) => x < 폭들.length);
+      const 모름 = 자리들.filter((x) => 폭들[x] === undefined);
+      if (모름.length === 0) continue;
+      const 남음 = c.너비 - 자리들.reduce((s, x) => s + (폭들[x] ?? 0), 0);
+      if (!(남음 > 0)) continue;
+      for (const x of 모름) 폭들[x] = 남음 / 모름.length;
+      바뀜 = true;
+    }
+  }
+  return 폭들;
+}
+
+/**
  * 표 하나.
  *
  * `table-layout:fixed` + `<colgroup>` 을 쓴다. 안 그러면 브라우저가 글 길이를 보고
@@ -267,7 +308,7 @@ function 글자스타일(m: 글자모양 | undefined): string {
 function 표엮기(el: ElementNode, c: 엮는이): string {
   c.표수++;
   const t = new 표(el);
-  const 폭들 = t.열폭;
+  const 폭들 = 폭메우기(t);
   const 전체폭 = 폭들.reduce<number>((a, b) => a + (b ?? 0), 0);
 
   const 열 = 폭들
@@ -735,7 +776,8 @@ body { margin: 0; font-family: '함초롬바탕', serif; line-height: 1.6 }
 /* 뜬 개체 — 문단 들여쓰기에 끌려가지 않는다 */
 .뜬것 { text-indent: 0; margin: 0 }
 table { border-collapse: collapse; table-layout: fixed; max-width: 100% }
-td { vertical-align: top; word-break: break-all; overflow-wrap: anywhere }
+/* 칸은 바깥 문단의 들여쓰기를 물려받지 않는다 — 표를 든 문단의 들여쓰기가 칸 글을 옆 칸으로 밀었다 */
+td { vertical-align: top; word-break: break-all; overflow-wrap: anywhere; text-indent: 0 }
 img { display: inline-block; object-fit: contain }
 .tab { display: inline-block; width: 8mm }
 /* 각주·미주 — 자리는 못 맞춰도 글은 안 잃는다 */

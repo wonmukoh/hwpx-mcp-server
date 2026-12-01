@@ -138,8 +138,21 @@ describe('문단 모양 — `hp:switch` 안을 봐야 한다', () => {
     expect(r.html).toContain('text-align:center');
   });
 
-  it('줄 간격은 `PERCENT` 를 백분율로 낸다', () => {
-    expect(엮은('ref-para-indent.hwpx').html).toMatch(/line-height:\d+%/);
+  it('줄 간격 `PERCENT` 는 **배수(단위 없는 수)** 로 낸다 — 백분율은 문단 글자 크기로 굳어 큰 글자가 윗줄과 겹쳤다', () => {
+    const h = 엮은('ref-para-indent.hwpx').html;
+    expect(h).toMatch(/line-height:\d+(\.\d+)?[;"]/);
+    expect(h).not.toMatch(/line-height:\d+%/);
+  });
+
+  it('**내어쓰기는 첫 줄을 여백 밖으로 안 낸다** — 왼여백에 |내어쓰기| 를 더한다 (표를 든 문단은 빼고)', () => {
+    const h = 엮은('ref-para-indent.hwpx').html;
+    for (const m of h.matchAll(/margin-left:(-?[\d.]+)mm;[^"]*text-indent:(-[\d.]+)mm/g)) {
+      expect(Number(m[1]) + Number(m[2]), m[0]).toBeGreaterThanOrEqual(-0.01);
+    }
+  });
+
+  it('**칸은 바깥 문단 들여쓰기를 안 물려받는다**', () => {
+    expect(엮은('ref-table-basic.hwpx').html).toMatch(/td \{[^}]*text-indent: 0/);
   });
 });
 

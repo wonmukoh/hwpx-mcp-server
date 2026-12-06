@@ -84,8 +84,8 @@ describe('get_content review', () => {
     expect(r.isError).toBe(true);
   });
 
-  it('도구를 늘리지 않았다 — get_content 의 인자 하나', () => {
+  it('도구를 늘리지 않았다 — get_content 의 인자 (review·compare)', () => {
     const g = 도구들.find((t) => t.name === 'get_content')!;
-    expect(Object.keys((g.inputSchema as { properties: object }).properties)).toEqual(['doc_id', 'id', 'review']);
+    expect(Object.keys((g.inputSchema as { properties: object }).properties)).toEqual(['doc_id', 'id', 'review', 'compare']);
   });
 });

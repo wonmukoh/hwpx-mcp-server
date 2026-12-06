@@ -57,9 +57,12 @@ describe('소스 스키마는 그대로다', () => {
   });
 });
 
-describe('목록이 0.10.1 보다 크지 않다', () => {
-  it('**모델이 보는 것(도구 설명 + 입력 스키마)이 18,856자를 안 넘는다**', () => {
+describe('목록이 커지지 않는다', () => {
+  // 0.10.1 ~ 0.15.0 은 18,856자를 지켰다. 0.16.0 은 kordoc 비교의 보강 다섯(가리기·신구대조·마크다운·
+  // DOCX/XLSX/PDF·.hwp 그림)을 도구를 안 늘리고 인자 셋·op 하나로 넣고 open_document 설명에 새 꼴을 적으면서 186자(1.0%)를 더 썼다 — 그만큼만 올렸다.
+  // 굵게 표시(**)를 걷으면 맞출 수 있었으나 함정 문장의 강조가 빠져 그러지 않았다 (2026-12-06).
+  it('**모델이 보는 것(도구 설명 + 입력 스키마)이 19,042자를 안 넘는다**', () => {
     const 합 = 목록.reduce((n, t) => n + t.description.length + JSON.stringify(t.inputSchema).length, 0);
-    expect(합).toBeLessThanOrEqual(18_856);
+    expect(합).toBeLessThanOrEqual(19_042);
   });
 });

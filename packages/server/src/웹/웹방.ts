@@ -30,6 +30,7 @@ import { 못함, 잘됨, type 도구결과 } from '../결과내기.js';
 import { 글자, 정수, 참거짓, 목록, 묶음, doc_id, type 스키마 } from '../스키마.js';
 import { type 보관소, 무작위, 열쇠검사, 받기주소 } from './보관소.js';
 import { type 크레딧길, 크레딧보기, 닫혀도되는도구, 쉬는말 } from './크레딧.js';
+import { 주소받기, 주소오류 } from './주소받기.js';
 
 export interface 웹설정 {
   보관: 보관소;
@@ -53,7 +54,7 @@ export const 받기만료밀리초 = 60 * 60 * 1000;
 export const 문서한도 = 30 * 1024 * 1024;
 export const 그림한도 = 15 * 1024 * 1024;
 
-const 문서꼴 = /\.(hwpx|hwp)$/i;
+const 문서꼴 = /\.(hwpx|hwp|docx|xlsx|pdf)$/i;
 const 그림꼴 = /\.(png|jpe?g|gif|bmp)$/i;
 
 // ── 인스턴스 하나의 기억 ─────────────────────────────────────────────────
@@ -203,7 +204,7 @@ function 내용고치기(
 
 /** 로컬 경로 이야기를 걷는다 — 웹에서는 「path 없이 저장하면 …」 이 틀린 말이다 */
 const 경로말빼기 = (글: string) => 글
-  .replace(/원본 \.hwp 는 그대로다\. path 없이 저장하면 [^\n]*?로 간다( \([^)]*\))?\./g, '원본은 그대로다.')
+  .replace(/원본 \.\w+ 는 그대로다\. path 없이 저장하면 [^\n]*?로 간다( \([^)]*\))?\./g, '원본은 그대로다.')
   .replace(/\n\n\*\*같은 파일이 이미[\s\S]*$/, '');
 
 /** 올린 파일을 임시 경로로 꺼낸다 */
@@ -287,13 +288,14 @@ const 엮기스키마웹 = 묶음('문서를 HTML 한 장으로 엮는다', {
   title: 글자('<title>. 안 주면 첫 글줄을 쓴다'),
 }, ['doc_id']);
 
-const 열기스키마웹 = 묶음('올린 파일을 연다', {
+const 열기스키마웹 = 묶음('올린 파일이나 주소의 파일을 연다', {
   upload_id: 글자(upload_id설명),
+  url: 글자('https 공개 주소 — 올리기 없이 바로 연다 (구글 드라이브 공유 링크도). upload_id 대신'),
   read_only: 참거짓('읽기만 할 건가. 기본 false'),
-}, ['upload_id']);
+});
 
 const 올리기스키마 = 묶음('파일을 올릴 자리를 받는다', {
-  file_name: 글자('올릴 파일 이름 (예: 가정통신문.hwpx). .hwpx·.hwp 는 문서, .png·.jpg·.gif·.bmp 는 그림'),
+  file_name: 글자('올릴 파일 이름 (예: 가정통신문.hwpx). .hwpx·.hwp·.docx·.xlsx·.pdf 는 문서, .png·.jpg·.gif·.bmp 는 그림'),
   size_bytes: 정수('파일 크기 바이트 (알면). 문서 30MB·그림 15MB 까지'),
 }, ['file_name']);
 
@@ -329,7 +331,7 @@ export const 웹도구들: 웹도구[] = [
       const 이름 = 이름다듬기(String(인자['file_name'] ?? ''), '');
       const 갈래 = 문서꼴.test(이름) ? '문서' : 그림꼴.test(이름) ? '그림' : undefined;
       if (!갈래) {
-        return 못함(`「${이름 || String(인자['file_name'])}」 은 올릴 수 없는 꼴이다`, '.hwpx·.hwp 문서나 .png·.jpg·.gif·.bmp 그림만 받는다.');
+        return 못함(`「${이름 || String(인자['file_name'])}」 은 올릴 수 없는 꼴이다`, '.hwpx·.hwp·.docx·.xlsx·.pdf 문서나 .png·.jpg·.gif·.bmp 그림만 받는다.');
       }
       const 한도 = 갈래 === '문서' ? 문서한도 : 그림한도;
       const 크기 = 인자['size_bytes'];
@@ -355,9 +357,10 @@ export const 웹도구들: 웹도구[] = [
   {
     ...원래('open_document'),
     description:
-      '올린 HWPX(.hwpx) 파일을 열고 손잡이(doc_id)를 준다. **남의 문서·양식을 고칠 때 여기서 시작한다** — 먼저 start_upload 로 올린다. '
+      '올린 HWPX(.hwpx) 파일을 열고 손잡이(doc_id)를 준다. **남의 문서·양식을 고칠 때 여기서 시작한다** — 먼저 start_upload 로 올린다 '
+      + '(웹에 공개된 파일이면 url 로 바로). '
       + '손대지 않은 부분은 바이트 그대로라 한 글자만 고쳐도 나머지가 안 바뀐다. 연 다음 get_outline 으로 본다. '
-      + '**.hwp 도 연다** — 한글 없이 읽어 HWPX 로 옮긴다 (글·표 짜임·글자 크기·굵게만. 그림·도형은 빠진다).',
+      + '**.hwp·.docx·.xlsx·.pdf 도 연다** — 읽어 HWPX 로 옮긴다 (글·표·그림. 서식·도형은 빠지고 PDF 는 글만).',
     inputSchema: 열기스키마웹,
     outputSchema: (() => {
       const s = 깊은복사(원래('open_document').outputSchema!);
@@ -367,6 +370,21 @@ export const 웹도구들: 웹도구[] = [
     })(),
     annotations: 주석('문서 열기', true, false, false),
     앞: async (인자, 판) => {
+      if (typeof 인자['url'] === 'string' && 인자['upload_id'] === undefined) {
+        // 주소로 바로 (`주소받기.ts`) — 올리기 페이지를 거치지 않는다
+        try {
+          const 받은 = await 주소받기(인자['url'], 문서한도);
+          const 폴더 = fs.mkdtempSync(path.join(판.임시, 'url-'));
+          const 이름 = 이름다듬기(받은.이름, '문서.hwpx');
+          const 경로 = path.join(폴더, 이름);
+          fs.writeFileSync(경로, 받은.바이트);
+          return { path: 경로, read_only: 인자['read_only'] === true, convert: 'builtin', _이름: 이름 };
+        } catch (e) {
+          if (e instanceof 주소오류) return 못함(e.message, e.어떻게);
+          throw e;
+        }
+      }
+      if (인자['upload_id'] === undefined) return 못함('열 것이 없다', 'start_upload 로 올려 받은 upload_id 나, 공개된 파일의 url 을 줘라.');
       const r = await 올린것꺼내기(판, 인자['upload_id'], '문서');
       if (!r.ok) return r.결과;
       return { path: r.경로, read_only: 인자['read_only'] === true, convert: 'builtin', _이름: r.이름 };
@@ -397,7 +415,7 @@ export const 웹도구들: 웹도구[] = [
     annotations: 주석('HWPX 로 내보내기', false, false, true),
     앞: async (인자, 판) => {
       const id = String(인자['doc_id']);
-      const 이름 = 이름다듬기(String(인자['file_name'] ?? 이름들.get(id) ?? '문서')).replace(/\.(hwpx|hwp)$/i, '') + '.hwpx';
+      const 이름 = 이름다듬기(String(인자['file_name'] ?? 이름들.get(id) ?? '문서')).replace(/\.(hwpx|hwp|docx|xlsx|pdf)$/i, '') + '.hwpx';
       const 폴더 = fs.mkdtempSync(path.join(판.임시, 's-'));
       return { doc_id: id, path: path.join(폴더, 이름), overwrite: true, force: true, format: 'hwpx' };
     },
@@ -525,7 +543,7 @@ export async function 웹도구부르기(이름: string, 인자: Record<string, 
     // 굳혀 둘 손잡이: 새로 생긴 것(만들기·열기) 또는 받은 것
     const 새손잡이 = typeof r.structuredContent?.['doc_id'] === 'string' ? String(r.structuredContent['doc_id']) : undefined;
     const 굳힐 = 새손잡이 ?? 손잡이;
-    if (새손잡이 && !r.isError) 이름들.set(새손잡이, (원이름 ?? '문서').replace(/\.(hwpx|hwp)$/i, ''));
+    if (새손잡이 && !r.isError) 이름들.set(새손잡이, (원이름 ?? '문서').replace(/\.(hwpx|hwp|docx|xlsx|pdf)$/i, ''));
     if (t.name === 'close_document' && 손잡이 && !r.isError) {
       // 닫으면 문서와 **그 문서가 낸 결과까지** 바로 지운다 (받기 링크도 그때 죽는다)
       const k = 문서열쇠(손잡이);

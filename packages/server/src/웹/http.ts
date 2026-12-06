@@ -175,7 +175,7 @@ code{background:var(--line);padding:1px 5px;border-radius:4px}ul{padding-left:20
 }
 
 function 올리기쪽(정보: { 이름: string; 갈래: string; 주소: string; 한도: number; 올렸나: boolean }): string {
-  const 받는꼴 = 정보.갈래 === '문서' ? '.hwpx,.hwp' : '.png,.jpg,.jpeg,.gif,.bmp';
+  const 받는꼴 = 정보.갈래 === '문서' ? '.hwpx,.hwp,.docx,.xlsx,.pdf' : '.png,.jpg,.jpeg,.gif,.bmp';
   return 쪽('파일 올리기', `
 <h1>파일 올리기</h1>
 <p class="sub">대화에서 부탁한 파일: <strong>${막기(정보.이름)}</strong> (${정보.갈래}, ${정보.한도 / 1048576}MB까지)</p>
@@ -210,7 +210,7 @@ function 소개쪽(밑: string): string {
   <p class="sub">로그인이 없습니다. 문서는 대화마다 받는 손잡이로만 찾을 수 있습니다.</p>
 </div>
 <h2>할 수 있는 것</h2>
-<ul><li>양식 파일(.hwpx, .hwp)을 올려 표 칸 채우기, 글 고치기</li><li>계획서처럼 처음부터 문서 짜기</li><li>날짜·요일·금액 검산과 공문서 표기 검토</li><li>HWPX 파일과 미리보기 HTML 내려받기</li></ul>
+<ul><li>양식 파일(.hwpx, .hwp)을 올려 표 칸 채우기, 글 고치기 — .docx·.xlsx·.pdf 는 HWPX 로 옮겨 연다</li><li>계획서처럼 처음부터 문서 짜기</li><li>날짜·요일·금액 검산과 공문서 표기 검토</li><li>HWPX 파일과 미리보기 HTML 내려받기</li></ul>
 <h2>못 하는 것</h2>
 <ul><li>.hwp·PDF로 내보내기 (받은 HWPX를 한글에서 다른 이름으로 저장)</li><li>.hwp의 그림·도형 옮기기 (글과 표만 옮깁니다)</li></ul>
 <h2>쉬는 때</h2>
@@ -224,7 +224,7 @@ function 개인정보쪽(밑: string): string {
 <p class="sub">${웹제목} (${막기(밑)}) · 판 ${막기(웹판)}</p>
 <h2>받는 것</h2>
 <ul>
-<li>사용자가 올린 파일(.hwpx, .hwp, 그림)과, 고치는 동안의 문서</li>
+<li>사용자가 올린 파일(.hwpx, .hwp, .docx, .xlsx, .pdf, 그림)이나 사용자가 준 공개 주소(url)에서 받은 파일과, 고치는 동안의 문서</li>
 <li>내보낸 결과 파일(HWPX, HTML)</li>
 </ul>
 <p>계정·이름·이메일은 받지 않습니다. 로그인이 없습니다. 광고·분석 도구를 쓰지 않습니다.</p>

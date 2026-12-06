@@ -149,6 +149,18 @@ describe('웹 판 흐름', () => {
     expect(글).not.toContain('첫 글');
   });
 
+  it('open_document 의 url — http·안쪽 주소는 거절, 아무것도 안 주면 무엇을 줄지 말한다 (0.16.0)', async () => {
+    const http = await 도구('open_document', { url: 'http://example.kr/a.hwpx' });
+    expect(http.isError).toBe(true);
+    expect(http.content[0]!.text).toContain('https');
+    const 안 = await 도구('open_document', { url: 'https://127.0.0.1/a.hwpx' });
+    expect(안.isError).toBe(true);
+    expect(안.content[0]!.text).toContain('사설');
+    const 빈 = await 도구('open_document', {});
+    expect(빈.isError).toBe(true);
+    expect(빈.content[0]!.text).toContain('upload_id');
+  });
+
   it('올리기 → 페이지 → PUT → 열기 → 칸 채우기 → (다른 인스턴스) 다시 읽기', async () => {
     const up = await 도구('start_upload', { file_name: '표.hwpx' });
     expect(up.isError, up.content[0]!.text).toBeFalsy();

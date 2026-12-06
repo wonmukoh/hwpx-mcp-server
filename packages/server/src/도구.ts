@@ -44,6 +44,9 @@ import { 문서글 } from './표글.js';
 import { 문서검산, 곱합검산 } from './검산.js';
 import { 검토 as 표기검토, type 조각 as 검토조각, type 검토표, type 지적 as 표기지적 } from './표기검토.js';
 import { 채울칸, 라벨찾기, 아래칸들, 글속빈자리 } from './채우기.js';
+import { 가릴것찾기 } from './가리기.js';
+import { 견주기 } from './견주기.js';
+import { 마크다운블록 } from './마크다운.js';
 
 /** 파일의 크기·고친 때 — 연 뒤 밖에서 바뀌었나 견줄 때 쓴다. 없으면 빈 글 */
 function 파일표(p: string): string {
@@ -202,6 +205,7 @@ const 내용스키마 = 묶음('요소 하나의 내용을 본다 (id 를 안 �
   id: 글자('요소 ID. 안 주면 문서 전체 글. get_outline 이나 find 가 준 값 (p_3f2a, tbl_9c1, cell_9c1_0_2)'),
   // **표기 검토는 도구를 늘리지 않고 여기 둔다** (Draftsmith 해체, 2026-11-28). 글 대신 지적 목록을 준다.
   review: 참거짓('켜면 글 대신 공문서 표기 검토(요일·날짜·시각·금액·항목 기호·합계…). id 없이'),
+  compare: 글자('다른 열린 문서의 doc_id — 글 대신 신구대조(줄 단위 바뀐 곳). id 없이'),
 }, ['doc_id']);
 
 const 찾기스키마 = 묶음('글이나 종류로 요소를 찾는다', {
@@ -352,7 +356,7 @@ const 블록스키마: 스키마 = 묶음('블록 하나', {
  */
 const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
   op: 고름('무엇을 할까',
-    ['set_text', 'replace', 'fill', 'set_style', 'insert_row', 'delete_row',
+    ['set_text', 'replace', 'fill', 'redact', 'set_style', 'insert_row', 'delete_row',
       'insert_col', 'delete_col', 'merge_cells', 'split_cell', 'set_table',
       'split_table', 'join_tables', 'insert_image',
       'delete_paragraph', 'delete_table', 'set_page',
@@ -361,7 +365,7 @@ const 고침스키마: 스키마 = 묶음('고칠 것 하나', {
       'set_columns', 'set_outline', 'set_master_page']),
   id: 글자(
     '가리킬 것의 ID (p_… tbl_… cell_…). '
-    + 'set_page·set_columns·set_master_page 는 id 없이 **모든 구역**에 준다. fill 은 안 줘도 된다 (주면 그 표 안에서만)',
+    + 'set_page·set_columns·set_master_page·redact(주민번호·휴대전화·메일 가리기) 는 id 없이 **모든 구역**에 준다. fill 은 안 줘도 된다 (주면 그 표 안에서만)',
   ),
   text: 글자(
     // 0.10.0 에서 596자 → 줄임. 규칙(글자 그대로·표시 안 풂·빈칸 글자·칸 나눠 넣기)은 다 남겼다.
@@ -466,6 +470,7 @@ const 조판스키마 = 묶음('블록 목록으로 문서를 쓴다', {
     + '뒤에 손볼 것이 있으면 돌려주는 ID 로 가리켜라.',
     블록스키마,
   ),
+  markdown: 글자('마크다운 글 (# 제목 · - 목록 · | 표 |) — 블록으로 바꿔 blocks 뒤에 쓴다. blocks 없이 이것만 줘도 된다'),
   body_font: 글자('본문 글꼴 이름 (예: 함초롬바탕)'),
   title_font: 글자('제목 글꼴 이름'),
   highlight_color: 글자('`[[…]]` 에 쓸 색 #RRGGBB. 기본 #0000FF'),
@@ -483,7 +488,7 @@ const 조판스키마 = 묶음('블록 목록으로 문서를 쓴다', {
   header_text: 글자('머리말에 넣을 글'),
   footer_text: 글자('꼬리말에 넣을 글'),
   page_number: 고름('쪽 번호 자리', ['bottom-center', 'bottom-left', 'bottom-right']),
-}, ['doc_id', 'blocks']);
+}, ['doc_id']);
 
 // ── 도구들 ─────────────────────────────────────────────────────────────────
 
@@ -1047,11 +1052,34 @@ export const 도구들: 도구[] = [
       }, ['rule', 'severity', 'found', 'why'])),
       counts: 묶음('review 일 때 — 정도별 수', { 틀림: 정수('틀림'), 확인: 정수('확인'), 다듬기: 정수('다듬기') }),
       seen: 정수('review 일 때 — 본 문단·칸 수'),
+      changes: 목록('compare 일 때 — 바뀐 곳 (옛 문서 = doc_id, 새 문서 = compare)', 묶음('바뀐 곳', {
+        kind: 고름('added 들어옴 · removed 빠짐 · changed 고침', ['added', 'removed', 'changed']),
+        old: 글자('옛 줄'), new: 글자('새 줄'), line_old: 정수('옛 글의 줄 번호'), line_new: 정수('새 글의 줄 번호'),
+      }, ['kind'])),
+      truncated: 참거짓('compare 일 때 — 바뀐 곳이 많아 앞 200곳만 줬거나 줄이 너무 많아 앞부분만 견줬다'),
     }, ['ok', 'id', 'kind']),
     annotations: { title: '요소 내용 보기', readOnlyHint: true, idempotentHint: true },
-    처리: 검사하고<{ doc_id: string; id?: string; review?: boolean }>(내용스키마, (인자, 방) => {
+    처리: 검사하고<{ doc_id: string; id?: string; review?: boolean; compare?: string }>(내용스키마, (인자, 방) => {
       const 것 = 문서꺼내기(방, 인자.doc_id);
       if (!것.ok) return 것.결과;
+
+      if (인자.compare !== undefined) {
+        if (인자.id !== undefined || 인자.review) return 못함('compare 는 id·review 와 같이 못 쓴다', '문서 둘을 통째로 견준다. id·review 를 빼라.');
+        const 새 = 문서꺼내기(방, 인자.compare);
+        if (!새.ok) return 새.결과;
+        const { 바뀐, 잘림 } = 견주기(문서글(것.it.d), 문서글(새.it.d));
+        const 수 = (k: string) => 바뀐.filter((x) => x.kind === k).length;
+        const 보일것 = 바뀐.slice(0, 200);
+        const 줄 = (x: (typeof 바뀐)[number]) => (x.kind === 'changed'
+          ? `  ~ ${x.old}\n    → ${x.new}` : x.kind === 'added' ? `  + ${x.new}` : `  - ${x.old}`);
+        return 잘됨(
+          `신구대조 — 고침 ${수('changed')} · 들어옴 ${수('added')} · 빠짐 ${수('removed')}`
+          + (바뀐.length ? `\n${보일것.map(줄).join('\n')}` : ' — 글이 같다 (서식은 안 견준다)')
+          + (바뀐.length > 보일것.length ? `\n… 외 ${바뀐.length - 보일것.length}곳` : '')
+          + (잘림 ? '\n줄이 4,000 을 넘어 앞부분만 견줬다' : ''),
+          { ok: true, id: 인자.doc_id, kind: 'compare', changes: 보일것, ...(잘림 || 바뀐.length > 보일것.length ? { truncated: true } : {}) },
+        );
+      }
 
       if (인자.review) {
         if (인자.id !== undefined) {
@@ -1523,7 +1551,7 @@ export const 도구들: 도구[] = [
         + '도구를 열 개로 쪼개야 하고, 그러면 호출 횟수를 줄이려던 목적이 사라진다.',
     },
     처리: 검사하고<{
-      doc_id: string; blocks: 블록[];
+      doc_id: string; blocks?: 블록[]; markdown?: string;
       body_font?: string; title_font?: string; highlight_color?: string;
       line_spacing?: number; letter_spacing?: number;
       margin_left?: number; margin_right?: number; margin_top?: number; margin_bottom?: number;
@@ -1538,6 +1566,10 @@ export const 도구들: 도구[] = [
       if (것.it.읽기만) {
         return 못함('읽기만 하려고 연 문서다', 'read_only 없이 다시 열어라.');
       }
+      // 마크다운은 블록으로 바꿔 뒤에 붙인다 (`마크다운.ts`)
+      const 마크 = 인자.markdown !== undefined ? 마크다운블록(인자.markdown) : undefined;
+      인자.blocks = [...(인자.blocks ?? []), ...(마크?.블록들 ?? [])];
+      if (인자.blocks.length === 0) return 못함('쓸 것이 없다', 'blocks 나 markdown 을 줘라.');
       // **그림 경로는 절대 경로만.** 상대 경로는 서버가 어느 폴더에서 도느냐에 따라 딴 파일을
       // 가리켰다 — 되는 자리와 안 되는 자리가 갈렸다 (2026-09-27 검토에서 잼).
       for (const [i, b] of 인자.blocks.entries()) {
@@ -1586,7 +1618,8 @@ export const 도구들: 도구[] = [
 
       const 만든것 = r.value.만든것.map((m) => ({ kind: m.kind, ids: m.ids }));
       return 잘됨(
-        `블록 ${인자.blocks.length}개로 요소 ${r.value.문단수}개를 썼다`,
+        `블록 ${인자.blocks.length}개로 요소 ${r.value.문단수}개를 썼다`
+          + (마크?.알림.length ? ` · ${마크.알림.join(' · ')}` : ''),
         { ok: true, blocks: 인자.blocks.length, elements: r.value.문단수, created: 만든것 },
       );
     }),
@@ -1790,7 +1823,7 @@ function 조판값검사(블록들: Record<string, unknown>[], 강조색?: strin
 
 /** 고침 하나의 꼴 */
 interface 고침 {
-  op: 'set_text' | 'replace' | 'fill' | 'set_style' | 'insert_row' | 'delete_row'
+  op: 'set_text' | 'replace' | 'fill' | 'redact' | 'set_style' | 'insert_row' | 'delete_row'
   | 'delete_paragraph' | 'delete_table' | 'set_page'
   | 'set_link' | 'set_bookmark'
   | 'insert_note' | 'insert_memo' | 'insert_equation'
@@ -1843,6 +1876,30 @@ function 고침하나(d: 문서, e: 고침): 결과<number | { 수: number; 말?
         });
       }
       return 됨(r.value.바뀐수);
+    }
+
+    // 개인정보 가리기 (`가리기.ts`) — 주민등록번호·휴대전화·전자우편. 글자 칸 안에서 바꿔 서식을 지킨다.
+    case 'redact': {
+      const 볼것 = e.id ? 한곳의문단들(d, e.id) : 됨(d.구역들.flatMap((s) => s.모든문단들));
+      if (!볼것.ok) return 볼것;
+      const 셈 = new Map<string, number>();
+      let 바꾼수 = 0;
+      let 못함 = 0;
+      for (const p of 볼것.value) {
+        if (!/\d|@/.test(p.글)) continue;
+        for (const x of 가릴것찾기(p.글)) {
+          const r = p.어구바꾸기(x.원래, x.가린, Number.MAX_SAFE_INTEGER);
+          if (!r.ok) return r;
+          if (r.value.바뀐수 > 0) { 바꾼수 += r.value.바뀐수; 셈.set(x.종류, (셈.get(x.종류) ?? 0) + r.value.바뀐수); } else if (r.value.못찾음) 못함++;
+        }
+      }
+      const 말 = [...셈].map(([k, n]) => `${k} ${n}`).join(' · ');
+      return 됨({
+        수: 바꾼수,
+        말: (말 ? `가렸다: ${말}` : '가릴 것이 없었다')
+          + (못함 ? `. ${못함}곳은 글자 칸 경계에 걸쳐 못 가렸다 — get_content 로 읽어 set_text 로 가려라` : ''),
+        ...(못함 ? { 덧: { not_redacted: 못함 } } : {}),
+      });
     }
 
     // 라벨로 채운다 (`채우기.ts`) — 값 칸의 ID 를 모델이 셈하지 않는다. 넣을 칸이 한 곳으로 정해질 때만 넣는다.

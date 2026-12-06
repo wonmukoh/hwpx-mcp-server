@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { HWP읽기, HWP날글, 겉봉보기 } from '@hwpx/container';
+import { HWP읽기, HWP날글, 겉봉보기, readZip } from '@hwpx/container';
 import { 도구부르기, 문서방 } from '../src/index.js';
 import { 한글있나잊기 } from '../src/한글변환.js';
 
@@ -91,11 +91,29 @@ describe('HWP읽기 — 짜임', () => {
     expect(p.종류 === '문단' && p.여백?.들여).toBe(-2584);
   });
 
-  it('머리말·각주·구역·그림을 센다', () => {
+  it('머리말·각주·구역을 세고, 그림은 꺼낸다 (0.16.0 — 전에는 빠진 것으로 셌다)', () => {
     expect(읽기('ref-header-footer').머리말들.length).toBe(1);
     expect(읽기('ref-note').주석들.length).toBe(2);
     expect(읽기('ref-section-break').구역들.length).toBe(2);
-    expect(읽기('ref-image').빠진것['그림']).toBe(1);
+    const h = 읽기('ref-image');
+    expect(h.빠진것).toEqual({});
+    const 그림 = h.구역들.flatMap((s) => s.요소들).flatMap((e) => (e.종류 === '문단' && e.그림 ? [e.그림] : []));
+    expect(그림).toHaveLength(1);
+    expect(그림[0]!.확장자).toBe('png');
+    expect(그림[0]!.바이트.subarray(0, 4).toString('hex')).toBe('89504e47');
+    expect([그림[0]!.너비, 그림[0]!.높이]).toEqual([9000, 6000]);
+  });
+
+  it('**한글 없이 연 .hwp 의 그림이 HWPX 에 들어간다** (ref-image)', async () => {
+    const 곳 = fs.mkdtempSync(path.join(os.tmpdir(), 'hwpx-hwp그림-'));
+    fs.copyFileSync(path.join(기준, 'hwp5', 'ref-image.hwp'), path.join(곳, 'a.hwp'));
+    const 방 = new 문서방();
+    const o = await 도구부르기('open_document', { path: path.join(곳, 'a.hwp'), convert: 'builtin' }, 방);
+    expect(o.isError, o.content[0]!.text).toBeFalsy();
+    expect(o.content[0]!.text).toContain('그림 1개를 옮겼다');
+    const s = (await 도구부르기('save_document', { doc_id: (o.structuredContent as { doc_id: string }).doc_id }, 방)).structuredContent as { path: string };
+    expect(readZip(fs.readFileSync(s.path)).entries.some((e) => /^BinData\/.+\.png$/.test(e.name))).toBe(true);
+    fs.rmSync(곳, { recursive: true, force: true });
   });
 
   it('칸 안 표의 글도 건진다 (ref-table-nested)', () => {

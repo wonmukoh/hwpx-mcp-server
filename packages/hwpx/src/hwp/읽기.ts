@@ -19,6 +19,7 @@ import { CFB열기, CFB인가, CFB오류 } from './cfb.js';
 
 // ── 레코드 꼬리표 (HWPTAG_BEGIN = 0x10) ──────────────────────────────────
 const 꼬리표 = {
+  그림자료: 0x10 + 2, // BIN_DATA
   테두리배경: 0x10 + 4, // BORDER_FILL
   글자모양: 0x10 + 5, // CHAR_SHAPE
   문단모양: 0x10 + 9, // PARA_SHAPE
@@ -70,6 +71,18 @@ export interface HWP문단 {
   런들: HWP런[];
   정렬?: 'left' | 'center' | 'right' | 'justify';
   여백?: HWP문단여백;
+  /** 이 문단 자리에 든 그림 하나 (0.16.0). 있으면 런들은 빈 글 하나다 — 그림을 모르는 쪽은 빈 문단으로 본다 */
+  그림?: HWP그림;
+}
+
+/** BinData 에서 꺼낸 그림 */
+export interface HWP그림 {
+  바이트: Buffer;
+  /** 소문자, 점 없이 (png·jpg·bmp·gif·wmf …) */
+  확장자: string;
+  /** 개체의 너비·높이 (HWPUNIT). 모르면 0 */
+  너비: number;
+  높이: number;
 }
 
 /** 테두리 선 하나. 종류 0 은 선 없음 */
@@ -277,8 +290,20 @@ function 문서정보(b: Buffer) {
   const 여백들: (HWP문단여백 | undefined)[] = [];
   /** 1 부터 센다 — 칸이 가리키는 번호가 1 부터다 */
   const 테두리들: (HWP테두리 | undefined)[] = [undefined];
+  /** 그림 자료 차례(1부터) → BinData 스트림 이름·압축 — 그림 개체가 이 차례로 가리킨다 */
+  const 그림자료들: ({ 이름: string; 확장자: string; 압축: 0 | 1 | 2 } | undefined)[] = [undefined];
   for (const r of 레코드들(b)) {
-    if (r.꼬리표 === 꼬리표.테두리배경) {
+    if (r.꼬리표 === 꼬리표.그림자료) {
+      const 속성 = r.몸.length >= 2 ? r.몸.readUInt16LE(0) : 0;
+      // 0 연결(바깥 파일) · 1 품음(BinData 스트림) · 2 저장소(OLE)
+      if ((속성 & 0xf) === 1 && r.몸.length >= 6) {
+        const id = r.몸.readUInt16LE(2);
+        const 길이 = r.몸.readUInt16LE(4);
+        // 스트림 이름은 적힌 대로의 대소문자다 (`BIN0001.PNG`)
+        const 적힌 = r.몸.subarray(6, 6 + 길이 * 2).toString('utf16le');
+        그림자료들.push({ 이름: `BinData/BIN${id.toString(16).toUpperCase().padStart(4, '0')}.${적힌}`, 확장자: 적힌.toLowerCase(), 압축: ((속성 >>> 4) & 3) as 0 | 1 | 2 });
+      } else 그림자료들.push(undefined);
+    } else if (r.꼬리표 === 꼬리표.테두리배경) {
       테두리들.push(테두리읽기(r.몸));
     } else if (r.꼬리표 === 꼬리표.글자모양 && r.몸.length >= 56) {
       const 속성 = r.몸.readUInt32LE(46);
@@ -307,7 +332,7 @@ function 문서정보(b: Buffer) {
       } else 여백들.push(undefined);
     }
   }
-  return { 글자들, 정렬들, 여백들, 테두리들 };
+  return { 글자들, 정렬들, 여백들, 테두리들, 그림자료들 };
 }
 
 // ── 본문 ──────────────────────────────────────────────────────────────────
@@ -329,7 +354,11 @@ class 본문읽기 {
   readonly 빠진것: Record<string, number> = {};
   쪽: HWP쪽 | undefined;
 
-  constructor(private readonly 정보: ReturnType<typeof 문서정보>) {}
+  constructor(
+    private readonly 정보: ReturnType<typeof 문서정보>,
+    /** 그림 자료 차례로 그 바이트를 꺼낸다 (없으면 undefined) */
+    private readonly 그림꺼내기: (차례: number) => { 바이트: Buffer; 확장자: string } | undefined = () => undefined,
+  ) {}
 
   private 셈(무엇: string, n = 1) { this.빠진것[무엇] = (this.빠진것[무엇] ?? 0) + n; }
 
@@ -468,21 +497,33 @@ class 본문읽기 {
     }
   }
 
-  /** 그리기 개체 — 글상자 글은 건지고, 그림·도형은 센다 */
+  /** 그리기 개체 — 글상자 글은 건지고, 그림은 꺼내고(0.16.0), 못 꺼낸 그림·도형은 센다 */
   private 그리기(c: 레코드): HWP요소[] {
     const 나온것: HWP요소[] = [];
     let 그림 = 0, OLE = 0;
+    // 개체 공통 속성: id(4)·속성(4)·세로(4)·가로(4)·너비(4)·높이(4) — HWPUNIT
+    const 너비 = c.몸.length >= 24 ? c.몸.readUInt32LE(16) : 0;
+    const 높이 = c.몸.length >= 24 ? c.몸.readUInt32LE(20) : 0;
     const 걷기 = (형제: 레코드[]) => {
       for (const m of this.목록들(형제)) 나온것.push(...this.문단들(m.문단들));
       for (const r of 형제) {
-        if (r.꼬리표 === 꼬리표.그림) 그림++;
+        if (r.꼬리표 === 꼬리표.그림) {
+          // 그림 정보: 테두리(12)·자리 사각형(32)·자르기(16)·안 여백(8) 뒤에 밝기·명암·효과(각 1) 그리고 그림 자료 차례(u16)
+          const 차례 = r.몸.length >= 73 ? r.몸.readUInt16LE(71) : 0;
+          const 그 = 차례 ? this.그림꺼내기(차례) : undefined;
+          if (그 && /^(png|jpe?g|gif|bmp)$/.test(그.확장자)) {
+            나온것.push({ 종류: '문단', 런들: [{ 글: '' }], 그림: { ...그, 너비, 높이 } });
+            continue;
+          }
+          그림++;
+        }
         if (r.꼬리표 === 꼬리표.OLE) OLE++;
         if (r.꼬리표 === 꼬리표.개체머리) 나온것.push(...this.개체(r));
         else if (r.아이들.length && r.꼬리표 !== 꼬리표.문단머리) 걷기(r.아이들);
       }
     };
     걷기(c.아이들);
-    if (그림) this.셈('그림', 그림);
+    if (그림) this.셈('그림(못 꺼냄·WMF 따위)', 그림);
     if (OLE) this.셈('OLE 개체', OLE);
     if (!그림 && !OLE && !나온것.length) this.셈('도형');
     return 나온것;
@@ -554,7 +595,14 @@ export function HWP읽기(바이트: Uint8Array): 읽은HWP {
   const 정보바이트 = cfb.스트림('DocInfo');
   if (!정보바이트) throw new HWP오류('DocInfo 스트림이 없다', '파일이 깨졌다.');
   const 정보 = 문서정보(풀기(정보바이트, 압축));
-  const 읽개 = new 본문읽기(정보);
+  const 읽개 = new 본문읽기(정보, (차례) => {
+    const 자료 = 정보.그림자료들[차례];
+    const s = 자료 ? cfb.스트림(자료.이름) : undefined;
+    if (!자료 || !s) return undefined;
+    // 압축 0 은 문서 설정을 따른다, 1 압축, 2 안 압축. 풀다 실패하면 날것 그대로
+    const 눌림 = 자료.압축 === 1 || (자료.압축 === 0 && 압축);
+    try { return { 바이트: 눌림 ? 풀기(s, true) : s, 확장자: 자료.확장자 }; } catch { return { 바이트: s, 확장자: 자료.확장자 }; }
+  });
 
   const 구역들: HWP구역[] = [];
   const 폴더 = 배포용 ? 'ViewText' : 'BodyText';

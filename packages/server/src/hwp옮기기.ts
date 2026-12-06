@@ -4,8 +4,12 @@
  * 옮기는 것: 문단 글·정렬·여백·내어쓰기·줄 간격(백분율), 글자 크기, 기울임·밑줄(문단 전체가 같을 때),
  * 굵은 조각(`**`), 표(칸 합침·너비·칸 안 글·칸 선·칸 면 색·칸 가로 정렬), 머리말·꼬리말 글,
  * 각주·미주 글(끝에 모아서), 쪽 여백.
- * 안 옮기는 것: 그림, 도형 모양, 수식, 글꼴, 글자 색, 칸 안 여백·줄 높이, 개요 번호, 용지 크기·방향.
+ * 그림(PNG·JPG·GIF·BMP, 본문 자리)도 옮긴다 (0.16.0).
+ * 안 옮기는 것: WMF·EMF 그림, 표 칸 안 그림, 도형 모양, 수식, 글꼴, 글자 색, 칸 안 여백·줄 높이, 개요 번호, 용지 크기·방향.
  */
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { 문서 } from '@hwpx/doc';
 import { 조판, type 블록 } from '@hwpx/compose';
 import { 표날글, type 읽은HWP, type HWP요소, type HWP문단, type HWP표, type HWP런, type HWP선 } from '@hwpx/container';
@@ -151,10 +155,21 @@ export interface 옮긴것 {
 /** 읽은 HWP 를 새 문서로. 조판이 거절하면 그 까닭을 던진다 */
 export function HWP를문서로(h: 읽은HWP, 소금: string): 옮긴것 {
   const 블록들: 블록[] = [];
+  let 그림자리: string | undefined;
+  let 그림수 = 0;
+  /** 그림 문단(0.16.0) → image 블록. compose 가 경로로 받으므로 임시 폴더에 쓴다 */
+  const 그림블록 = (p: HWP문단): 블록 => {
+    const g = p.그림!;
+    그림자리 ??= fs.mkdtempSync(path.join(os.tmpdir(), 'hwpx-mcp-hwpimg-'));
+    const 곳 = path.join(그림자리, `${++그림수}.${g.확장자 === 'jpeg' ? 'jpg' : g.확장자}`);
+    fs.writeFileSync(곳, g.바이트);
+    const 폭 = g.너비 > 0 ? Math.min(480, Math.round(g.너비 / 100)) : 0;
+    return { kind: 'image', path: 곳, ...(폭 > 0 ? { width: 폭 } : {}), ...(p.정렬 ? { align: p.정렬 === 'justify' ? 'left' : p.정렬 } : {}) } as 블록;
+  };
   h.구역들.forEach((s, i) => {
     if (i > 0) 블록들.push({ kind: 'section_break' } as 블록);
     for (const e of s.요소들) {
-      const b = e.종류 === '문단' ? 문단블록(e) : 표블록(e);
+      const b = e.종류 === '문단' ? (e.그림 ? 그림블록(e) : 문단블록(e)) : 표블록(e);
       if (b) 블록들.push(b);
     }
   });
@@ -181,6 +196,7 @@ export function HWP를문서로(h: 읽은HWP, 소금: string): 옮긴것 {
   const 알림: string[] = [];
   const 빠진 = Object.entries(h.빠진것).map(([k, n]) => `${k} ${n}개`);
   if (빠진.length) 알림.push(`못 옮긴 것: ${빠진.join(', ')}`);
+  if (그림수) 알림.push(`그림 ${그림수}개를 옮겼다 (표 칸 안 그림은 아직 안 옮긴다)`);
   if (h.주석들.length) 알림.push(`각주·미주 ${h.주석들.length}개는 문서 끝에 [주 n] 으로 모았다`);
   if (h.머리말들.length > 1 || h.꼬리말들.length > 1) 알림.push('머리말·꼬리말은 첫 것만 옮겼다');
   if (쪽 && (Math.abs(쪽.너비 - 59528) > 200 || Math.abs(쪽.높이 - 84188) > 200 || 쪽.가로)) {

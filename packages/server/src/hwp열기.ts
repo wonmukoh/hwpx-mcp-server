@@ -13,11 +13,13 @@ import { 문서 } from '@hwpx/doc';
 import { HWP읽기, HWP오류, 겉봉말, type 겉봉종류 } from '@hwpx/container';
 import { 한글로HWPX, 한글있나 } from './한글변환.js';
 import { HWP를문서로 } from './hwp옮기기.js';
+import { 조판 } from '@hwpx/compose';
+import { 남의문서블록, type 남의종류 } from './남의문서.js';
 
 export interface 바꿔연것 {
   ok: true;
   d: 문서;
-  바꿈: { 방법: 'hangul' | 'builtin'; 알림: string[]; 저장곳: string; 초: number };
+  바꿈: { 방법: 'hangul' | 'builtin'; 알림: string[]; 저장곳: string; 초: number; 무엇?: 남의종류 };
 }
 type 못함 = { ok: false; 이유: string; 어떻게: string; 보안창?: true };
 
@@ -109,4 +111,21 @@ export async function HWP바꿔열기(
   }
   if (종류 === 'hwp5') return 한글없이(원본, 바이트, 저장곳);
   return { ok: false, 이유: `${이름}: ${겉봉?.이유 ?? 'HWP 5.0 이 아니다'}`, 어떻게: 겉봉?.어떻게 ?? '' };
+}
+
+/** DOCX·XLSX·PDF 를 읽어 새 HWPX 문서로 (`남의문서.ts`). 원본은 그대로, 온 곳은 원본 옆 .hwpx */
+export function 남의문서로(원본: string, 바이트: Buffer, 종류: 남의종류): 바꿔연것 | 못함 {
+  const 시작 = Date.now();
+  const 저장곳 = 바꾼저장곳(원본);
+  try {
+    const { 블록들, 알림 } = 남의문서블록(종류, 바이트);
+    if (!블록들.length) return { ok: false, 이유: `${path.basename(원본)}: 옮길 글이 없다`, 어떻게: '빈 문서인지 원래 프로그램에서 열어 보라.' };
+    const d = 문서.새로();
+    d.ID매기기(저장곳.replace(/\//g, '\\').toLowerCase());
+    const r = 조판(d, 블록들, {});
+    if (!r.ok) return { ok: false, 이유: `${path.basename(원본)} 을 옮기다 막혔다: ${r.이유}`, 어떻게: r.어떻게 };
+    return { ok: true, d, 바꿈: { 방법: 'builtin', 무엇: 종류, 저장곳, 초: (Date.now() - 시작) / 1000, 알림 } };
+  } catch (e) {
+    return { ok: false, 이유: `${path.basename(원본)}: ${(e as Error).message.split('\n')[0]}`, 어떻게: '원래 프로그램에서 열어 HWPX 나 DOCX 로 다시 저장해 보라.' };
+  }
 }

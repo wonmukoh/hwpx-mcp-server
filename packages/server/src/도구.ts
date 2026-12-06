@@ -37,7 +37,8 @@ import {
 import { 인자검사, 탈말, 절대경로검사 } from './인자검사.js';
 import { 잘됨, 못함, type 도구결과 } from './결과내기.js';
 import { 문서방, 최대열린수 } from './문서방.js';
-import { HWP바꿔열기, type 바꿔연것 } from './hwp열기.js';
+import { HWP바꿔열기, 남의문서로, type 바꿔연것 } from './hwp열기.js';
+import { 남의문서종류 } from './남의문서.js';
 import { 한글로바꾸기, 한글있나, 보안창어떻게 } from './한글변환.js';
 import { 겉봉보기 } from '@hwpx/container';
 import { 문서글 } from './표글.js';
@@ -575,8 +576,15 @@ export const 도구들: 도구[] = [
       // **HWPX 가 아니면 바꿔서 연다.** 이름이 아니라 겉봉(앞 바이트)으로 가른다 — 이름이 .hwp 인데
       // 속은 HWPX 인 것도, 그 거꾸로도 있다.
       const 종류 = 겉봉보기(바이트);
+      const 남 = 남의문서종류(바이트);
       let 바꿈: 바꿔연것['바꿈'] | undefined;
-      if (종류 !== 'hwpx') {
+      if (남) {
+        // DOCX·XLSX·PDF — 읽어서 새 HWPX 로 옮긴다 (`남의문서.ts`)
+        const r = 남의문서로(인자.path, 바이트, 남);
+        if (!r.ok) return 못함(r.이유, r.어떻게);
+        d = r.d;
+        바꿈 = r.바꿈;
+      } else if (종류 !== 'hwpx') {
         const r = await HWP바꿔열기(인자.path, 바이트, 종류, 인자.convert ?? 'auto');
         if (!r.ok) return 못함(r.이유, r.어떻게);
         d = r.d;
@@ -606,8 +614,9 @@ export const 도구들: 도구[] = [
       const 바꾼말 = 바꿈
         ? `\n\n**${바꿈.방법 === 'hangul'
           ? `한글로 HWPX 로 바꿔 열었다 (${바꿈.초.toFixed(1)}초)`
-          : '한글 없이 HWP 를 읽어 HWPX 로 옮겼다 — 글·표 짜임만 옮겼다'}.** `
-          + `원본 .hwp 는 그대로다. path 없이 저장하면 ${path.basename(바꿈.저장곳)} 로 간다`
+          : 바꿈.무엇 ? `${바꿈.무엇.toUpperCase()} 를 읽어 HWPX 로 옮겼다 — 서식은 안 옮겼다`
+            : '한글 없이 HWP 를 읽어 HWPX 로 옮겼다 — 글·표 짜임만 옮겼다'}.** `
+          + `원본 ${바꿈.무엇 ? `.${바꿈.무엇}` : '.hwp'} 는 그대로다. path 없이 저장하면 ${path.basename(바꿈.저장곳)} 로 간다`
           + `${fs.existsSync(바꿈.저장곳) ? ' (이미 있는 파일이라 overwrite: true 가 있어야 덮는다)' : ''}.`
           + (바꿈.알림.length ? `\n- ${바꿈.알림.join('\n- ')}` : '')
         : '';

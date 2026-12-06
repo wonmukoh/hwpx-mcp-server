@@ -185,7 +185,7 @@ export async function 도구부르기(
  * `structuredContent` 를 아예 빼면 검증은 피하지만 Draftsmith 가 `reason` 을 읽는다.
  * 그래서 빠진 필수 필드를 **빈 값**으로 채운다 — `ok: false` 가 함께 가니 뜻을 헷갈릴 일은 없다.
  */
-function 실패도약속지키기(r: 도구결과, t: 도구): 도구결과 {
+export function 실패도약속지키기(r: 도구결과, t: 도구): 도구결과 {
   if (!r.isError || r.structuredContent === undefined) return r;
   const 틀 = t.outputSchema as { required?: string[]; properties?: Record<string, { type?: string }> } | undefined;
   if (!틀?.required) return r;

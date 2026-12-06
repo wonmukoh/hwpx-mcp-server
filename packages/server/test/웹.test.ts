@@ -111,6 +111,14 @@ describe('진짜 HTTP 로 (공식 SDK 클라이언트)', () => {
       expect(받.status).toBe(200);
       const d = 문서.열기(Buffer.from(await 받.arrayBuffer()));
       expect(d.구역들.flatMap((s) => [...s.모든문단들]).map((p) => p.글).join('')).toContain('HTTP 로 쓴 글');
+      // **거절도 SDK 가 예외 없이 받는다** — 앞(주소 받기·올린 것 꺼내기)이 낸 거절도 outputSchema 의 required 를 채운다 (0.16.0)
+      for (const 인자 of [{ url: 'http://example.com/a.hwpx' }, { upload_id: 'nope' }, {}]) {
+        const 거절 = await c.callTool({ name: 'open_document', arguments: 인자 });
+        expect(거절.isError, JSON.stringify(인자)).toBe(true);
+        expect((거절.structuredContent as Record<string, unknown>)['ok']).toBe(false);
+      }
+      const 큰 = await c.callTool({ name: 'start_upload', arguments: { file_name: 'x.exe' } });
+      expect(큰.isError).toBe(true);
       await c.close();
     } finally {
       await 서버.닫기();

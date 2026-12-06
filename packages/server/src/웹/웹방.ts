@@ -31,6 +31,7 @@ import { 글자, 정수, 참거짓, 목록, 묶음, doc_id, type 스키마 } fro
 import { type 보관소, 무작위, 열쇠검사, 받기주소 } from './보관소.js';
 import { type 크레딧길, 크레딧보기, 닫혀도되는도구, 쉬는말 } from './크레딧.js';
 import { 주소받기, 주소오류 } from './주소받기.js';
+import { 실패도약속지키기 } from '../서버.js';
 
 export interface 웹설정 {
   보관: 보관소;
@@ -502,6 +503,14 @@ const 결과인가 = (x: unknown): x is 도구결과 => !!x && typeof x === 'obj
  * 웹 도구 하나를 부른다. **무슨 일이 나든 결과로 돌려준다** (`서버.ts` 의 도구부르기와 같다).
  */
 export async function 웹도구부르기(이름: string, 인자: Record<string, unknown> | undefined, 설정: 웹설정): Promise<도구결과> {
+  // **실패도 outputSchema 의 required 를 지킨다** — 앞(올린 것 꺼내기·주소 받기)·홀로(start_upload)가 낸 거절까지.
+  // 안 지키면 공식 SDK 클라이언트가 우리 거절 까닭 대신 「structured content does not match」 예외를 던진다 (2026-12-06 정식 주소에서 봄)
+  const r = await 웹도구부르기안(이름, 인자, 설정);
+  const t = 웹도구들.find((x) => x.name === 이름);
+  return t ? 실패도약속지키기(r, t) : r;
+}
+
+async function 웹도구부르기안(이름: string, 인자: Record<string, unknown> | undefined, 설정: 웹설정): Promise<도구결과> {
   const t = 웹도구들.find((x) => x.name === 이름);
   if (!t) return 못함(`${이름} 이라는 도구가 없다`, `있는 도구: ${웹도구들.map((x) => x.name).join(', ')}`);
   const 받은 = 인자 ?? {};

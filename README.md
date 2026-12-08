@@ -1,6 +1,7 @@
-# HWPX MCP
+# 문서누리 (HWPX MCP)
 
 한글 문서(`.hwpx`)를 **한글 프로그램 없이** 읽고 쓰는 MCP 서버.
+설치 없이 쓰는 웹 판(`https://munseo-nuri.vercel.app/mcp`)과 PC 에 까는 로컬 판(npm `hwpx-mcp`)이 있다. 도구는 같다.
 
 AI 에게 「이 가정통신문 양식을 열어서 날짜랑 장소를 채워 줘」 라고 시키면,
 AI 가 이 서버를 통해 파일을 열고 고치고 저장한다. 한글이 안 깔린 리눅스 서버에서도 돈다.
@@ -52,7 +53,7 @@ PC 에 아무것도 깔지 않고 claude.ai·Claude 앱에서 쓰는 판이다. 
 - **못 하는 것** `.hwp`·PDF 로 내보내기(받은 HWPX 를 한글에서 다른 이름으로 저장), `.hwp` 의 그림·도형 옮기기.
 - **파일 두는 기간** 올린 파일은 문서를 열면 바로 지운다. 고치는 문서는 닫으면 바로, 아니면 두 시간 뒤, 내보낸 파일은 한 시간 뒤 지운다. 자세한 것은 [개인정보 처리방침](https://munseo-nuri.vercel.app/privacy).
 - **쉬는 때** 한 달 무료 사용량을 다 쓰면 다음 달까지 쉰다. 상태는 [/status](https://munseo-nuri.vercel.app/status). 그동안은 아래 로컬 판을 쓴다.
-- **문의** [GitHub 이슈](https://github.com/wonmukoh/hwpx-mcp-server/issues)
+- **문의** [GitHub 이슈](https://github.com/wonmukoh/munseo-nuri/issues)
 
 ### Claude Code / Claude Desktop
 
@@ -439,6 +440,6 @@ node packages/server/bin/hwpx-mcp.mjs
 
 ## 만든 이
 
-owm21 · MIT · [github.com/wonmukoh/hwpx-mcp-server](https://github.com/wonmukoh/hwpx-mcp-server)
+owm21 · MIT · [github.com/wonmukoh/munseo-nuri](https://github.com/wonmukoh/munseo-nuri)
 
 구조를 참고한 곳: [Dayoooun/hwpx-mcp](https://github.com/Dayoooun/hwpx-mcp) (MIT)

@@ -97,7 +97,7 @@ if (인자.includes('--help') || 인자.includes('-h')) {
     '  --help, -h      이 글',
     '  --version, -v   판 번호',
     '',
-    '더 읽을 것: https://github.com/wonmukoh/hwpx-mcp-server',
+    '더 읽을 것: https://github.com/wonmukoh/munseo-nuri',
     '',
   ].join('\n'));
   process.exit(0);

@@ -215,7 +215,7 @@ function 소개쪽(밑: string): string {
 <ul><li>.hwp·PDF로 내보내기 (받은 HWPX를 한글에서 다른 이름으로 저장)</li><li>.hwp의 그림·도형 옮기기 (글과 표만 옮깁니다)</li></ul>
 <h2>쉬는 때</h2>
 <p>이 서버는 한 달 무료 사용량 안에서만 돕니다. 다 쓰면 다음 달까지 쉬고, 그동안은 PC에 설치하는 로컬 판(hwpx MCP)을 씁니다. 지금 상태: <a href="/status">/status</a></p>
-<p><a href="/privacy">개인정보 처리방침</a> · <a href="https://github.com/wonmukoh/hwpx-mcp-server">소스</a></p>`);
+<p><a href="/privacy">개인정보 처리방침</a> · <a href="https://github.com/wonmukoh/munseo-nuri">소스</a></p>`);
 }
 
 function 개인정보쪽(밑: string): string {
@@ -243,5 +243,5 @@ function 개인정보쪽(밑: string): string {
 <h2>학교에서 쓸 때</h2>
 <p>학생 이름·연락처 같은 개인정보가 든 문서는 소속 기관의 개인정보·클라우드 이용 지침을 먼저 확인하세요.</p>
 <h2>문의</h2>
-<p><a href="https://github.com/wonmukoh/hwpx-mcp-server/issues">GitHub 이슈</a></p>`);
+<p><a href="https://github.com/wonmukoh/munseo-nuri/issues">GitHub 이슈</a></p>`);
 }

@@ -17,11 +17,11 @@
   "author": "owm21",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wonmukoh/hwpx-mcp-server.git"
+    "url": "git+https://github.com/wonmukoh/munseo-nuri.git"
   },
-  "homepage": "https://github.com/wonmukoh/hwpx-mcp-server#readme",
+  "homepage": "https://github.com/wonmukoh/munseo-nuri#readme",
   "bugs": {
-    "url": "https://github.com/wonmukoh/hwpx-mcp-server/issues"
+    "url": "https://github.com/wonmukoh/munseo-nuri/issues"
   },
   "type": "module",
   "engines": {

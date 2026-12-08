@@ -67,7 +67,7 @@ if (인자.includes('--help') || 인자.includes('-h')) {
     '',
     '  {"mcpServers": {"hwpx": {"command": "node", "args": ["<이 폴더>/hwpx-mcp.mjs"]}}}',
     '',
-    '더 읽을 것: https://github.com/wonmukoh/hwpx-mcp-server',
+    '더 읽을 것: https://github.com/wonmukoh/munseo-nuri',
     '',
   ].join('\\n'));
   process.exit(0);
@@ -124,7 +124,7 @@ fs.writeFileSync(path.join(낼곳, 'package.json'), JSON.stringify({
   license: 꾸러미.license,
   engines: 꾸러미.engines,
   main: 'hwpx-mcp.mjs',
-  homepage: 'https://github.com/wonmukoh/hwpx-mcp-server',
+  homepage: 'https://github.com/wonmukoh/munseo-nuri',
 }, null, 2) + '\n');
 fs.copyFileSync(path.join(뿌리, 'LICENSE'), path.join(낼곳, 'LICENSE'));
 

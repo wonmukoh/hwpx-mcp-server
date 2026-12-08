@@ -49,12 +49,13 @@ describe('기본 제공량', () => {
     expect(r.isError).toBeFalsy();
   });
 
-  it('**$1 아래면 쉬고, 로컬 판을 쓰라고 말한다**', async () => {
+  it('**$1 아래면 쉬고, 로컬 판이 있다고 알린다 (쓰라고 시키지는 않는다)**', async () => {
     남은 = 0.4;
     const r = await 도구('create_document', {});
     expect(r.isError).toBe(true);
     expect(r.structuredContent['paused']).toBe(true);
     expect(r.content[0]!.text).toContain('로컬 판');
+    expect(r.content[0]!.text, '다른 도구를 쓰라고 시키면 목록 심사에 걸린다').not.toMatch(/하라|써라/);
     expect(r.content[0]!.text).toContain('2026. 12. 6.');
     const 상태 = await (await 웹처리(new Request(`${밑}/status`), 설정)).json() as Record<string, unknown>;
     expect(상태['open']).toBe(false);

@@ -182,8 +182,8 @@ function 원래(이름: string): 도구 {
 const 깊은복사 = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 /** 목록 심사(디렉터리)는 도구마다 title 과 readOnlyHint 또는 destructiveHint 를 본다 — 다 적는다 */
-function 주석(title: string, 읽기만: boolean, 지움: boolean, 같은값: boolean): 도구주석 {
-  return { title, readOnlyHint: 읽기만, destructiveHint: 지움, idempotentHint: 같은값, openWorldHint: false };
+function 주석(title: string, 읽기만: boolean, 지움: boolean, 같은값: boolean, 바깥 = false): 도구주석 {
+  return { title, readOnlyHint: 읽기만, destructiveHint: 지움, idempotentHint: 같은값, openWorldHint: 바깥 };
 }
 
 const upload_id설명 = 'start_upload 가 준 upload_id (사용자가 올리기 페이지에서 파일을 올린 뒤)';
@@ -369,7 +369,7 @@ export const 웹도구들: 웹도구[] = [
       delete s.properties!['also_open_as'];
       return s;
     })(),
-    annotations: 주석('문서 열기', true, false, false),
+    annotations: 주석('문서 열기', true, false, false, true), // url 로 바깥 웹 파일을 받는다
     앞: async (인자, 판) => {
       if (typeof 인자['url'] === 'string' && 인자['upload_id'] === undefined) {
         // 주소로 바로 (`주소받기.ts`) — 올리기 페이지를 거치지 않는다

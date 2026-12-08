@@ -67,6 +67,8 @@ describe('웹 판 표면', () => {
       expect(typeof t.annotations?.['title'], t.name).toBe('string');
       expect(typeof t.annotations?.['readOnlyHint'], t.name).toBe('boolean');
       expect(typeof t.annotations?.['destructiveHint'], t.name).toBe('boolean');
+      // url 로 바깥 웹 파일을 받는 것은 open_document 뿐이다
+      expect(t.annotations?.['openWorldHint'], t.name).toBe(t.name === 'open_document');
     }
   });
 

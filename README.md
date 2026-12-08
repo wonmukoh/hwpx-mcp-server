@@ -10,7 +10,7 @@ npx hwpx-mcp
 ```
 
 - **라이선스** MIT
-- **필요한 것** Node 20 이상. 그 밖의 의존은 MCP SDK 하나뿐이다
+- **필요한 것** Node 20 이상. npm 꾸러미는 파일 하나이고 따로 받는 의존이 없다 (0.15.0부터)
 - **붙는 곳** Claude Code · Claude Desktop · Codex CLI · Gemini CLI · 안티그래비티,
   그리고 MCP 를 말하는 아무 클라이언트
 
@@ -36,6 +36,23 @@ HWPX 는 겉보기엔 한 덩어리 파일이지만 속은 **zip 으로 묶인 X
 ---
 
 ## 2. 설치와 연결
+
+### 설치 없이 — 웹 판 「문서누리」
+
+PC 에 아무것도 깔지 않고 claude.ai·Claude 앱에서 쓰는 판이다. 도구는 로컬 판과 같은 열두 개다(`list_documents` 대신 `start_upload`).
+
+- **주소** `https://munseo-nuri.vercel.app/mcp` (Streamable HTTP, 로그인 없음)
+- **붙이기** Claude 의 커넥터 설정에서 이 주소로 사용자 지정 커넥터를 더한다. 대화에서는 **+ > 커넥터**에서 켠다.
+- **양식 채우기**
+  1. 「이 양식 채워 줘」라고 하면 Claude 가 `start_upload` 로 올리기 링크를 준다.
+  2. 그 링크에서 파일(`.hwpx`·`.hwp`·`.docx`·`.xlsx`·`.pdf`)을 올린다.
+  3. Claude 가 고친 뒤 `save_document` 가 주는 받기 링크로 HWPX 를 받는다. 링크는 한 시간 산다.
+  - 웹에 공개된 파일이면 올리지 않고 `open_document` 의 `url` 로 바로 연다.
+- **처음부터 쓰기** 「현장체험학습 계획서 써 줘」처럼 시키면 `create_document`·`compose` 로 짓고 같은 받기 링크를 준다.
+- **못 하는 것** `.hwp`·PDF 로 내보내기(받은 HWPX 를 한글에서 다른 이름으로 저장), `.hwp` 의 그림·도형 옮기기.
+- **파일 두는 기간** 올린 파일은 문서를 열면 바로 지운다. 고치는 문서는 닫으면 바로, 아니면 두 시간 뒤, 내보낸 파일은 한 시간 뒤 지운다. 자세한 것은 [개인정보 처리방침](https://munseo-nuri.vercel.app/privacy).
+- **쉬는 때** 한 달 무료 사용량을 다 쓰면 다음 달까지 쉰다. 상태는 [/status](https://munseo-nuri.vercel.app/status). 그동안은 아래 로컬 판을 쓴다.
+- **문의** [GitHub 이슈](https://github.com/wonmukoh/hwpx-mcp-server/issues)
 
 ### Claude Code / Claude Desktop
 

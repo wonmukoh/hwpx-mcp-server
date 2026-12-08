@@ -89,6 +89,20 @@ describe('웹 판 표면', () => {
     const p = await 웹처리(new Request(`${밑}/privacy`), 설정);
     expect(await p.text()).toContain('하루');
   });
+
+  it('아이콘을 낸다 (디렉터리·브라우저가 파비콘으로 가져간다)', async () => {
+    const 소개 = await (await 웹처리(new Request(`${밑}/`), 설정)).text();
+    expect(소개).toContain('rel="icon" href="/favicon.ico"');
+    const 머리 = { '/favicon.ico': [0, 0, 1, 0], '/apple-touch-icon.png': [0x89, 0x50, 0x4e, 0x47], '/icon-512.png': [0x89, 0x50, 0x4e, 0x47] } as const;
+    for (const [길, 앞] of Object.entries(머리)) {
+      const r = await 웹처리(new Request(`${밑}${길}`), 설정);
+      expect(r.status, 길).toBe(200);
+      expect([...new Uint8Array(await r.arrayBuffer()).slice(0, 4)], 길).toEqual(앞);
+    }
+    const svg = await 웹처리(new Request(`${밑}/favicon.svg`), 설정);
+    expect(svg.headers.get('content-type')).toBe('image/svg+xml');
+    expect(await svg.text()).toMatch(/^<svg[^>]*viewBox="0 0 2048 2048"/);
+  });
 });
 
 describe('진짜 HTTP 로 (공식 SDK 클라이언트)', () => {

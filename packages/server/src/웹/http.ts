@@ -7,6 +7,7 @@
  * | `GET /upload/<id>` | 사용자가 파일을 고르는 올리기 페이지 |
  * | `PUT·GET /files/<열쇠>` | 기억보관소일 때만(시험·로컬): 서명한 올리기·받기 |
  * | `GET /` · `GET /privacy` | 소개·개인정보 처리방침 |
+ * | `GET /favicon.ico` · `/favicon.svg` · `/apple-touch-icon.png` · `/icon-512.png` | 아이콘 (디렉터리가 파비콘을 가져간다) |
  *
  * **세션을 두지 않는다**(`sessionIdGenerator: undefined`). 요청마다 다른 인스턴스가 받을 수 있어
  * 세션을 기억에 두면 다음 요청이 못 찾는다. 문서 손잡이(doc_id)가 상태를 나른다.
@@ -21,6 +22,7 @@ import { 웹도구들, 웹도구부르기, 올리기정보, type 웹설정 } fro
 import { 기억보관소, 열쇠검사, 받기확인 } from './보관소.js';
 import { 크레딧보기 } from './크레딧.js';
 import { 치우기 } from './치우기.js';
+import { 아이콘들 } from './아이콘.js';
 
 export const 웹이름 = 'munseo-nuri';
 export const 웹제목 = '문서누리';
@@ -135,6 +137,14 @@ export async function 웹처리(요청: Request, 설정: 웹설정): Promise<Res
     }, { headers: { 'cache-control': 'no-store', ...겉머리 } });
   }
 
+  const 아이콘 = 아이콘들[p];
+  if (아이콘 && (요청.method === 'GET' || 요청.method === 'HEAD')) {
+    const 바이트 = Buffer.from(아이콘.바이트, 'base64');
+    return new Response(요청.method === 'HEAD' ? null : new Uint8Array(바이트), {
+      headers: { 'content-type': 아이콘.갈래, 'content-length': String(바이트.length), 'cache-control': 'public, max-age=86400', ...겉머리 },
+    });
+  }
+
   if (p === '/privacy') return new Response(개인정보쪽(설정.밑주소), { headers: 쪽머리 });
   if (p === '/' || p === '/index.html') return new Response(소개쪽(설정.밑주소), { headers: 쪽머리 });
   return new Response('없는 길이다', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
@@ -162,6 +172,7 @@ const 막기 = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<':
 function 쪽(제목: string, 몸: string): string {
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${막기(제목)} · ${웹제목}</title>
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
 :root{--bg:#f7f7f5;--fg:#1d1d1b;--sub:#5c5c57;--line:#d9d9d3;--card:#fff;--accent:#1f5fbf;--ok:#1d7a3a;--bad:#b3261e}
 @media (prefers-color-scheme:dark){:root{--bg:#161615;--fg:#ececea;--sub:#a9a9a3;--line:#3a3a37;--card:#1f1f1d;--accent:#7fb0ff;--ok:#6fcf8e;--bad:#ff8a80}}
@@ -205,6 +216,7 @@ function 소개쪽(밑: string): string {
   return 쪽('소개', `
 <h1>${웹제목}</h1>
 <p>Claude 같은 AI가 한글(HWPX) 문서를 열고 읽고 고쳐서 내보내게 하는 MCP 서버입니다. 학교 계획서·가정통신문·양식 채우기에 맞춰 만들었습니다.</p>
+<p>휴대폰에서는 한글 문서를 고칠 방법이 마땅치 않았습니다. 그래서 PC에 아무것도 설치하지 않고 Claude에 주소만 붙여 쓰는 웹 커넥터로 만들었습니다.</p>
 <div class="card">
   <p><strong>MCP 주소</strong><br><code>${막기(밑)}/mcp</code></p>
   <p class="sub">로그인이 없습니다. 문서는 대화마다 받는 손잡이로만 찾을 수 있습니다.</p>
